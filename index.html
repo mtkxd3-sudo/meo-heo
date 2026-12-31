@@ -76,7 +76,7 @@ p{margin:0}
 .seg button+button{border-left:3px solid var(--ink)}
 .seg button[aria-pressed=true]{background:var(--teal);color:#fff}
 .seg button:disabled{cursor:default}
-#code{letter-spacing:.12em;text-transform:uppercase}
+#code{letter-spacing:.12em}
 #roomcode{font:400 44px/1 var(--big);letter-spacing:.08em}
 .stat{display:flex;flex-wrap:wrap;gap:4px 18px;font-weight:700}
 .bar{height:16px;border:3px solid var(--ink);border-radius:99px;background:var(--paper);overflow:hidden}.bar i{display:block;height:100%;background:var(--teal)}
@@ -204,7 +204,7 @@ p{margin:0}
    <div class="row"><label style="flex:1.2 1 0">Tên võ sĩ<input id="name" maxlength="14" autocomplete="off" placeholder="Tên m"></label><button class="b" id="toshop">Tiệm đồ</button></div>
    <p id="netmsg">Đang nối mạng để hai đứa m đấm nhau…</p>
    <button class="b go" id="mk" disabled>Tạo phòng</button>
-   <div class="row"><label style="flex:2">Có mã phòng rồi<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD"></label><button class="b" id="jn" disabled>Vào phòng</button></div>
+   <div class="row"><label style="flex:2">Có mã phòng rồi<input id="code" maxlength="4" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="1234"></label><button class="b" id="jn" disabled>Vào phòng</button></div>
    <div><b>Bạn m chưa rảnh? Đấm máy đỡ</b><div class="row" id="bots" style="margin-top:6px"></div></div>
    <div><div class="stat" id="prof"></div><div class="bar" style="margin:8px 0"><i id="xpbar"></i></div><p id="xpnote"></p></div>
   </section>
@@ -249,11 +249,11 @@ p{margin:0}
  </main>
 </div>
 
-<script src="words.js"></script>
-<script src="sentences.js"></script>
-<script src="items.js"></script>
-<script src="art.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
-<script src="game.js"></script>
+<script src="words.js?v=202612312346"></script>
+<script src="sentences.js?v=202612312346"></script>
+<script src="ielts.js?v=202612312346"></script>
+<script src="items.js?v=202612312346"></script>
+<script src="art.js?v=202612312346"></script>
+<script src="game.js?v=202612312346"></script>
 </body>
 </html>

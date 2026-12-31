@@ -128,7 +128,7 @@ async function speak(w) {
 }
 
 /* ---------- mạng: chỉ gửi trạng thái tuyệt đối, rớt gói vẫn tự khớp lại ---------- */
-const hooks = { opp() {}, opens() {}, full() {}, missing() {}, taken() {}, dead() {} };
+const hooks = { opp() {}, opens() {}, full() {}, missing() {}, taken() {}, dead() {}, net() {}, bye() {}, swap() {} };
 function roomNet(room) {
   let me = {}, role = null, code = null, mate = null;
   const api = {
@@ -150,24 +150,63 @@ function roomNet(room) {
   room.onPeers(c => scan(c.peers), () => hooks.dead());
   return api;
 }
-function peerNet() {
-  let me = {}, peer = null, con = null, beat = 0, seen = 0;
-  const send = () => { if (con?.open) con.send(me); };
-  const attach = k => { con = k; k.on('open', () => { seen = now(); send(); }); k.on('data', d => { if (con !== k) return; seen = now(); if (d?.full) hooks.full(); else hooks.opp(d); }); k.on('close', () => { if (con === k) { con = null; hooks.opp(null); } }); };
+/* Trạm trung chuyển công cộng (MQTT qua WebSocket). Hai máy khác mạng vẫn gặp nhau vì không cần nối thẳng.
+   Dùng nhiều trạm cùng lúc, chỉ cần một trạm chạy là chơi được. */
+const HUBS = window.HUBS || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://mqtt.eclipseprojects.io:443/mqtt'];
+function hub(url, topic, onMsg, onUp) {
+  let ws = null, up = false, over = false, wait = 1000, ping = 0, again = 0, buf = new Uint8Array(0);
+  const enc = new TextEncoder(), dec = new TextDecoder(), txt = t => { const b = enc.encode(t); return [b.length >> 8, b.length & 255, ...b]; };
+  const out = (head, body) => { const len = []; let n = body.length; do { const x = n & 127; n >>= 7; len.push(n ? x | 128 : x); } while (n); if (ws?.readyState === 1) ws.send(new Uint8Array([head, ...len, ...body])); };
+  function drop(ms) { const w = ws; ws = null; up = false; clearInterval(ping); clearTimeout(again); if (w) { w.onopen = w.onmessage = w.onclose = w.onerror = null; try { w.close(); } catch {} } if (!over) again = setTimeout(dial, ms); }
+  function dial() {
+    if (over) return; buf = new Uint8Array(0);
+    try { ws = new WebSocket(url, 'mqtt'); } catch { return drop(15000); }
+    ws.binaryType = 'arraybuffer'; const lost = () => { drop(wait); wait = Math.min(wait * 2, 15000); }; ws.onclose = ws.onerror = lost; again = setTimeout(lost, 9000);
+    ws.onopen = () => out(0x10, [...txt('MQTT'), 4, 2, 0, 40, ...txt('mh' + rid())]);
+    ws.onmessage = e => {
+      const b = new Uint8Array(buf.length + e.data.byteLength); b.set(buf); b.set(new Uint8Array(e.data), buf.length); buf = b;
+      while (buf.length > 1) { // một khung WebSocket có thể chứa nửa gói hoặc nhiều gói
+        let n = 0, i = 1, k = 0; do { if (i >= buf.length) return; n |= (buf[i] & 127) << 7 * k++; } while (buf[i++] & 128 && k < 4); if (buf.length < i + n) return;
+        const type = buf[0] >> 4, p = buf.slice(i, i + n); buf = buf.slice(i + n);
+        if (type === 2) { if (p[1]) return lost(); out(0x82, [0, 1, ...txt(topic), 0]); }
+        else if (type === 9) { up = true; wait = 1000; clearTimeout(again); ping = setInterval(() => out(0xc0, []), 20000); onUp(); }
+        else if (type === 3) onMsg(dec.decode(p.slice(2 + (p[0] << 8 | p[1]))));
+      }
+    };
+  }
+  dial();
+  return { up: () => up, pub: t => { if (up) out(0x30, [...txt(topic), ...enc.encode(t)]); }, wake: () => drop(0), end: () => { over = true; setTimeout(() => drop(0), 300); } };
+}
+const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), x => x.toString(36).padStart(2, '0')).join('');
+function hubNet() {
+  let me = {}, role = null, sid = '', mate = null, mateUid = '', last = 0, n = 0, seen = 0, beat = 0, beatAt = 0, born = 0, fullAt = 0, hidAt = 0, hubs = [];
+  const send = x => { if (!role) return; const t = JSON.stringify({ f: sid, r: role, i: ++n, a: Math.round(now() - born), to: mate, m: me, ...x }); hubs.forEach(h => h.pub(t)); };
+  const pair = d => { mate = d.f; mateUid = str(d.m?.uid, 24); last = 0; fullAt = 0; };
+  function got(t) {
+    let d; try { d = JSON.parse(t); } catch { return; }
+    if (!role || !d || typeof d.f !== 'string' || d.f === sid || !d.m) return;
+    if (d.r === role) { if (role === 'h' && !mate && !d.bye && now() - born < d.a) hooks.taken(); return; } // trùng mã, phòng mở sau thì đổi mã
+    if (d.bye) { if (d.f === mate) { mate = null; hooks.bye(); } return; }
+    if (role === 'g' && d.to !== sid) { if (d.to && d.f !== mate) { fullAt ||= now(); if (now() - fullAt > 6000) hooks.full(); } else fullAt = 0; return; }
+    if (d.f !== mate) { // người mới, hoặc đứa kia vừa tải lại trang
+      if (mate) { if (role === 'h' && str(d.m.uid, 24) !== mateUid) return; hooks.swap(); if (!role) return; }
+      pair(d); send();
+    }
+    seen = now(); if (!(d.i > last)) return; last = d.i; hooks.opp(d.m); // hai trạm cùng gửi nên bỏ gói trùng và gói cũ
+  }
   const api = {
-    kind: 'peer',
+    kind: 'hub', live: () => hubs.some(h => h.up()),
     set(p) { for (const k in p) if (p[k] === null) delete me[k]; else me[k] = p[k]; send(); },
     open(r, c) {
-      const id = 'meoheo-dc-' + c.toLowerCase(); peer = r === 'h' ? new Peer(id, window.PEER_OPTS) : new Peer(window.PEER_OPTS);
-      if (r === 'h') peer.on('connection', k => { if (con?.open) k.on('open', () => { k.send({ full: 1 }); setTimeout(() => k.close(), 400); }); else attach(k); });
-      else peer.on('open', () => attach(peer.connect(id, { reliable: true })));
-      peer.on('error', e => e.type === 'peer-unavailable' ? hooks.missing() : e.type === 'unavailable-id' ? hooks.taken() : hooks.dead(e.type));
-      peer.on('disconnected', () => { if (peer && !peer.destroyed) peer.reconnect(); });
-      beat = setInterval(() => { send(); if (con && seen && now() - seen > 7000) hooks.opp(null); }, 2000);
+      role = r; const s0 = sid = rid(); mate = null; n = 0; born = beatAt = now(); fullAt = 0; hubs = HUBS.map(u => hub(u, 'meoheo-dc/2/' + c, t => { if (s0 === sid) got(t); }, () => { send(); hooks.net(); }));
+      beat = setInterval(() => { const t = now(); if (t - beatAt > 6000) seen = t; beatAt = t; send(); if (mate && t - seen > 7000) hooks.opp(null); }, 2000);
     },
-    free() { con?.close(); con = null; }, leave() { clearInterval(beat); const p = peer; peer = null; con = null; me = {}; p?.destroy(); }
+    free() { mate = null; fullAt = 0; send(); },
+    leave() { clearInterval(beat); send({ bye: 1 }); role = null; mate = null; me = {}; hubs.forEach(h => h.end()); hubs = []; }
   };
-  addEventListener('pagehide', () => peer?.destroy());
+  // điện thoại ngủ hoặc qua app khác thì mạng bị cắt ngầm, quay lại là nối lại liền
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hidAt = now(); else { seen = now(); if (now() - hidAt > 4000) hubs.forEach(h => h.wake()); else send(); } });
+  addEventListener('online', () => hubs.forEach(h => h.wake()));
   return api;
 }
 const dmg = (combo, hp) => 5 + Math.min(combo - 1, 5) + (hp <= 30 ? 3 : 0); // hấp hối thì đấm đau hơn
@@ -238,16 +277,29 @@ function phase(p) {
   $('home').hidden = p !== 'home'; $('room').hidden = p !== 'room'; $('learn').hidden = !['count', 'learn', 'wait'].includes(p); $('board').hidden = p !== 'fight' || S.mode !== 'n'; $('quiz').hidden = p !== 'fight' || S.mode === 'n'; if (p !== 'fight') stopMic(); $('gk').hidden = p !== 'fight' && p !== 'result'; $('result').hidden = p !== 'result'; $('shop').hidden = p !== 'shop';
   $('logo').hidden = p !== 'home'; $('hud').hidden = p === 'home' || p === 'room' || p === 'shop'; $('panel').scrollTop = 0;
 }
-const mkCode = () => Array.from({ length: 4 }, () => pick('ABCDEFGHJKMNPQRSTUVWXYZ')).join('');
-function enter(net, role, code) {
+const mkCode = () => String(1000 + Math.floor(Math.random() * 9000));
+// nhớ phòng đang ở: qua Messenger gửi mã xong quay lại, trình duyệt có tải lại trang thì vẫn vô đúng phòng cũ
+const stash = () => { try { if (S.role && S.net?.kind === 'hub') sessionStorage.setItem('mhphong', JSON.stringify({ r: S.role, c: S.code, nx: S.nx, t: Date.now() })); else sessionStorage.removeItem('mhphong'); } catch {} };
+function enter(net, role, code, nx = 1) {
   unlock(); P.name = $('name').value.trim(); keep();
-  Object.assign(S, { net, role, code, opp: null, no: 0, nx: 1, lastS: 0, me: {}, used: new Set() });
+  Object.assign(S, { net, role, code, opp: null, no: 0, nx, lastS: 0, me: {}, used: new Set() }); clearTimeout(S.gone); S.gone = 0; stash();
   S.net.open(role, code);
-  set({ uid: P.uid, n: P.name || 'Vô danh', c: P.c, w: { ...P.wear }, sl: say(), rk: rank(P.xp), s: 0, k: 0, d: [0, 0, 0, 0, 0, 0], q: debtTop(), ...(role === 'h' ? { cfg: P.cfg, nx: 1, go: 0 } : {}) });
+  set({ uid: P.uid, n: P.name || 'Vô danh', c: P.c, w: { ...P.wear }, sl: say(), rk: rank(P.xp), s: 0, k: 0, d: [0, 0, 0, 0, 0, 0], q: debtTop(), ...(role === 'h' ? { cfg: P.cfg, nx, go: 0 } : {}) });
   phase('room'); mood($('fA'), 'n'); mood($('fB'), 'n'); paintRoom();
-  clearTimeout(S.find); if (role === 'g') S.find = setTimeout(() => { if (!S.opp && S.role === 'g') hooks.missing(); }, 12000);
+  clearTimeout(S.find); S.slow = false;
+  if (net.kind === 'hub') S.find = setTimeout(() => { if (S.opp || !S.role) return; S.slow = true; paintRoom(); if (S.role === 'g') S.find = setTimeout(() => { if (!S.opp) hooks.missing(); }, 100000); }, 10000);
+  else if (role === 'g') S.find = setTimeout(() => { if (!S.opp && S.role === 'g') hooks.missing(); }, 12000);
 }
-function quit(msg) { S.tk++; clearTimeout(S.gone); clearTimeout(S.find); S.gone = 0; S.net?.leave(); S.net = null; S.role = null; S.opp = null; phase('home'); homeFighters(); paintProfile(); if (msg) toast(msg, 6000); }
+hooks.net = () => { if (S.phase === 'room') paintRoom(); };
+hooks.bye = () => { if (S.opp) { clearTimeout(S.gone); oppGone(); } };
+hooks.swap = () => { clearTimeout(S.gone); S.gone = 0; if (S.opp && !idle()) oppGone(); };
+function roomStat() { // chưa có đối thủ: nói rõ đang kẹt ở đâu
+  const net = S.net.kind !== 'hub' || S.net.live();
+  if (!net) return S.slow ? 'Không nối được mạng. Đổi giữa wifi và 4G, hoặc mở link bằng Chrome, Safari thử.' : 'Đang nối mạng…';
+  if (host()) return 'Đọc mã này cho đứa kia, nó vô là đánh.';
+  return S.slow ? `Chưa thấy phòng ${S.code}. Coi lại mã, rồi kêu đứa kia mở game lên màn hình. T vẫn đang tìm.` : `Đang tìm phòng ${S.code}…`;
+}
+function quit(msg) { S.tk++; clearTimeout(S.gone); clearTimeout(S.find); S.gone = 0; S.net?.leave(); S.net = null; S.role = null; S.opp = null; stash(); phase('home'); homeFighters(); paintProfile(); if (msg) toast(msg, 6000); }
 hooks.full = () => { if (S.role === 'g' && !S.opp) quit('Phòng này đủ hai đứa rồi. M tới trễ.'); };
 hooks.missing = () => { if (S.role === 'g' && !S.opp) quit('Không thấy phòng nào mã này. Gõ sai hay đứa kia chưa tạo?'); };
 hooks.taken = () => { const c = mkCode(); S.net.leave(); enter(S.net, 'h', c); };
@@ -255,7 +307,7 @@ hooks.dead = why => { if (S.net && S.net === online && !S.opp) quit('Rớt kết
 hooks.opens = list => { const b = $('opens'); b.hidden = !list.length; b.replaceChildren(...list.slice(0, 4).map(o => { const k = str(o.r, 4), x = el('button', 'b go', `Vào đấm ${str(o.n, 14) || 'đứa lạ'}`); x.style.marginBottom = '10px'; x.onclick = () => enter(online, 'g', k); return x; })); };
 hooks.opp = raw => {
   if (!S.role) return;
-  if (!raw) { if (S.opp && !S.gone) S.gone = setTimeout(oppGone, 6000); return; }
+  if (!raw) { if (S.opp && !S.gone) S.gone = setTimeout(oppGone, idle() ? 25000 : 10000); return; }
   clearTimeout(S.gone); S.gone = 0; const first = !S.opp; S.opp = clean(raw);
   if (first) { clearTimeout(S.find); sfx.bell(); if (S.net.kind !== 'bot') toast(`${S.opp.n} đã vô. Sắp có đứa khóc.`, 2200); setTimeout(() => { if (S.phase === 'room' && S.opp) bubble($('fB'), S.opp.sl); }, S.net.kind === 'bot' ? 500 : 2300); }
   step();
@@ -280,7 +332,7 @@ function paintRoom() {
   const o = S.opp, bot = S.net.kind === 'bot', c = host() ? P.cfg : o?.cfg || P.cfg, rdy = S.me.s === S.nx;
   roomFighters(); $('rlabel').hidden = bot; $('roomcode').textContent = bot ? 'Đấm máy' : S.code; $('cp').hidden = bot || !!o;
   const r = o && !bot && P.vs[o.uid];
-  $('rstat').textContent = bot ? 'Máy không biết buồn. M thì có.' : !o ? (host() ? 'Đọc mã này cho đứa kia, nó vô là đánh.' : 'Đang tìm phòng…') : o.s === S.nx ? `${o.n} sẵn sàng rồi, chờ mỗi m.` : r ? `Sổ thù: m ${r.w}, ${o.n} ${r.l}${r.d ? `, hòa ${r.d}` : ''}.` : `${o.n} đang lề mề chưa bấm Start.`;
+  $('rstat').textContent = bot ? 'Máy không biết buồn. M thì có.' : !o ? roomStat() : o.s === S.nx ? `${o.n} sẵn sàng rồi, chờ mỗi m.` : r ? `Sổ thù: m ${r.w}, ${o.n} ${r.l}${r.d ? `, hòa ${r.d}` : ''}.` : `${o.n} đang lề mề chưa bấm Start.`;
   $('st').disabled = !o; $('st').textContent = rdy ? 'Sẵn sàng, chờ đứa kia' : 'Start'; $('st').classList.toggle('set', rdy);
   $('topic').value = TOP.some(t => t[0] === c.t) ? c.t : 'mix'; $('topic').disabled = !host(); $('cusbox').hidden = !(host() && c.t === 'tu'); $('lv').parentElement.hidden = c.t === 'tu';
   for (const id of ['lv', 'wc', 'tm']) for (const b of $(id).children) { b.setAttribute('aria-pressed', b.dataset.v === String($(id).get(c))); b.disabled = !host(); }
@@ -295,7 +347,7 @@ function paintRoom() {
 const lowLevel = () => Math.min(rank(P.xp), S.net?.kind === 'bot' ? 9 : S.opp?.rk ?? 0) < MATCH; // theo đứa level thấp hơn cho công bằng
 const modeOf = c => { const k = c?.k || 'auto'; return k === 'auto' || k === 'n' ? (lowLevel() ? 'x' : 'n') : k; };
 $('swap').onclick = () => { P.c = other(P.c); keep(); set({ c: P.c }); paintRoom(); };
-$('cp').onclick = () => navigator.clipboard.writeText(S.code).then(() => toast('Chép rồi. Gửi cho nạn nhân đi.')).catch(() => toast('Máy không cho chép. 4 chữ cái thôi, gõ tay đi.'));
+$('cp').onclick = () => navigator.clipboard.writeText(S.code).then(() => toast('Chép rồi. Gửi cho nạn nhân đi.')).catch(() => toast('Máy không cho chép. 4 số thôi, gõ tay đi.'));
 $('st').onclick = $('again').onclick = () => {
   if (!S.opp) return;
   if (host() && P.cfg.t === 'tu' && parseCustom(P.custom).length < 6) { phase('room'); paintRoom(); return toast('Nhập ít nhất 6 cặp từ khác nhau đã, đừng lười.'); }
@@ -304,7 +356,7 @@ $('st').onclick = $('again').onclick = () => {
 $('out').onclick = $('out2').onclick = () => quit();
 $('cfgb').onclick = () => { phase('room'); mood($('fA'), 'n'); mood($('fB'), 'n'); paintRoom(); };
 $('mk').onclick = () => enter(online, 'h', mkCode());
-$('jn').onclick = () => { const c = $('code').value.trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(c)) return toast('Mã phòng là 4 chữ cái. Đếm lại coi.'); enter(online, 'g', c); };
+$('jn').onclick = () => { const c = $('code').value.replace(/\D/g, ''); if (c.length !== 4) return toast('Mã phòng là 4 số. Đếm lại coi.'); enter(online, 'g', c); };
 $('code').onkeydown = e => { if (e.key === 'Enter' && !$('jn').disabled) $('jn').click(); };
 $('name').value = P.name; $('name').oninput = e => { P.name = e.target.value.trim(); keep(); };
 $('bots').append(...['Gà', 'Thường', 'Trâu'].map((t, i) => { const b = el('button', 'b s', t); b.onclick = () => enter(botNet(i), 'h', '----'); return b; }));
@@ -335,7 +387,7 @@ function deal() { // chủ phòng chia từ: tối đa 3 từ trong sổ nợ c�
   const rd = { no, s: c.s, m: modeOf(c), ws }; S.nx = no + 1; set({ rd, nx: no + 1, go: 0, v: null }); begin(clean({ rd }).rd);
 }
 async function begin(rd) {
-  const tk = ++S.tk; Object.assign(S, { no: rd.no, words: rd.ws, secs: rd.s, mode: rd.m, od: 0, combo: 0, badRun: 0, wrong: new Set(), right: new Set(), paid: [], gain: 0, lock: false, grace: 0, saw: new Set() });
+  stash(); const tk = ++S.tk; Object.assign(S, { no: rd.no, words: rd.ws, secs: rd.s, mode: rd.m, od: 0, combo: 0, badRun: 0, wrong: new Set(), right: new Set(), paid: [], gain: 0, lock: false, grace: 0, saw: new Set() });
   set({ d: [rd.no, 0, 0, 0, 0, 0] }); phase('count'); $('toast').hidden = true; roomFighters(); mood($('fA'), 'n'); mood($('fB'), 'n'); nameInto($('nA'), S.me.n, S.me.w.name); nameInto($('nB'), S.opp?.n || '', S.opp?.w.name); bars(); $('clock').textContent = S.secs; $('clock').className = '';
   $('lw').textContent = `Round ${rd.no}`; $('li').textContent = `${rd.ws.length} từ. Mở loa lên, nhìn cho kỹ.`; $('lm').textContent = ''; $('dots').replaceChildren(...rd.ws.map(() => el('i')));
   if (!gbVoice()) clips();
@@ -565,7 +617,10 @@ async function boot() {
       const D = s.exists && s.data(); if (D && (D.xp > P.xp || D.xp === P.xp && (D.spent || 0) > P.spent)) { P = { ...P, ...JSON.parse(JSON.stringify(D)) }; fixP(); keep(); if (S.phase === 'home') { $('name').value = P.name; $('custom').value = P.custom; homeFighters(); paintProfile(); } }
       cloud = ref; if (P.xp && (!D || D.xp !== P.xp || (D.spent || 0) !== P.spent)) save();
     } catch {}
-  } else if (window.Peer) { online = peerNet(); netReady(true); } else netReady(false);
+  } else {
+    online = hubNet(); netReady(true); let s = null; try { s = JSON.parse(sessionStorage.getItem('mhphong')); } catch {}
+    if (s && Date.now() - s.t < 9e5 && /^\d{4}$/.test(s.c)) { enter(online, s.r === 'h' ? 'h' : 'g', s.c, int(s.nx) || 1); addEventListener('pointerdown', unlock, { once: true }); }
+  }
 }
 boot();
 }
