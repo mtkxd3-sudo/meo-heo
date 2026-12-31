@@ -55,6 +55,48 @@ const pig = w => dye(`<svg viewBox="0 0 262 262" role="img" aria-label="Heo mậ
 <g class="e-w"><path d="M106 78q14-18 28 0M172 78q14-18 28 0" ${line} stroke-width="7"/><path d="M136 129q20 24 42-1Z" fill="#7a1f2b"/></g>
 ${glove(36, 190, '#1f5fc4', '#143f88')}${glove(226, 180, '#1f5fc4', '#143f88')}</g></svg>`, PIGC, w.skin, [[92, 74, 9], [206, 78, 9], [120, 44, 7], [92, 126, 7], [198, 130, 7], [130, 212, 6]]).replace(/<\/g><\/svg>$/, wear(w, '144 30', '153 74', '146 164') + '</g></svg>');
 
+// Mấy đứa mới: chung thân hình với mèo nên đeo đồ vừa hết, khác tai, mặt, đuôi
+const look = (a, b, y, mx, my, k = 1) => `<g class="e-n">${[a, b].map(e => `<ellipse cx="${e}" cy="${y}" rx="${12 * k}" ry="${15 * k}" fill="#2b1a12"/><circle cx="${e + 4 * k}" cy="${y - 6 * k}" r="${5 * k}" fill="#fff"/><circle cx="${e - 4 * k}" cy="${y + 7 * k}" r="${2.4 * k}" fill="#fff"/>`).join('')}</g>
+<g class="e-h"><path d="M${a - 12} ${y - 11}l24 11-24 11M${b + 12} ${y - 11}l-24 11 24 11" ${line} stroke-width="7"/><ellipse cx="${mx}" cy="${my + 6}" rx="10" ry="10" fill="#7a1f2b"/></g>
+<g class="e-k">${x(a, y, 11)}${x(b, y, 11)}<path d="M${mx} ${my}q2 20 14 16 6-3 2-16Z" fill="#e2475f" ${K} stroke-width="3"/></g>
+<g class="e-w"><path d="M${a - 14} ${y + 5}q14-20 28 0M${b - 14} ${y + 5}q14-20 28 0" ${line} stroke-width="7"/><path d="M${mx - 15} ${my}q15 23 30 0Z" fill="#7a1f2b"/></g>`;
+const PDOT = [[62, 84, 9], [178, 66, 10], [84, 156, 7], [188, 146, 8], [92, 206, 8], [156, 170, 6]], two = (cx, s) => s + `<g transform="translate(${2 * cx} 0) scale(-1 1)">${s}</g>`;
+const pet = o => w => dye(`<svg viewBox="0 0 240 262" role="img" aria-label="${o.n}"><ellipse cx="120" cy="254" rx="84" ry="9" fill="#14292e" opacity=".28"/>${aura(w, '122 128')}<g class="bob">${o.back || ''}
+<path d="M68 248C50 200 64 150 122 150s72 50 54 98Z" fill="${o.m}" ${K}/><path d="M70 246C54 200 66 160 98 153 80 180 78 216 92 246Z" fill="${o.d}"/><ellipse cx="130" cy="212" rx="33" ry="34" fill="${o.b}"/>
+<ellipse cx="94" cy="247" rx="25" ry="11" fill="${o.f}" ${K}/><ellipse cx="152" cy="247" rx="25" ry="11" fill="${o.f}" ${K}/>${o.ear || ''}
+<path d="M36 106C36 62 74 37 122 37s86 25 86 69-38 70-86 70-86-26-86-70Z" fill="${o.m}" ${K}/><path d="M39 108C39 76 56 56 80 47 58 74 58 138 92 171 58 164 39 142 39 108Z" fill="${o.d}"/>
+${o.mid || ''}<ellipse cx="74" cy="134" rx="12" ry="7" fill="${o.r || '#ff8d6b'}"/><ellipse cx="190" cy="134" rx="10" ry="7" fill="${o.r || '#ff8d6b'}"/>
+<!--sky-->${o.eyes}${w.head ? '' : o.bare || ''}
+${glove(66, 200, ...o.g)}${glove(190, 190, ...o.g)}</g></svg>`, o.c, w.skin, PDOT).replace(/<\/g><\/svg>$/, wear(w, o.top || '122 44', o.eye || '132 106', '122 180') + '</g></svg>');
+const smile = (mx, my) => `<path d="M${mx} ${my - 5}v5q-7 9-16 3M${mx} ${my}q7 9 16 3" fill="none" stroke="#2b1a12" stroke-width="4" stroke-linecap="round"/>`;
+const nose = (c, y = 122) => `<path d="M120 ${y}q12-7 24 0-2 13-12 13t-12-13Z" fill="${c}" ${K} stroke-width="3"/>`;
+
+const cho = pet({ n: 'Chó cỏ', m: '#dca267', d: '#b97c42', b: '#fff1dc', f: '#fff1dc', c: { '#dca267': 'm', '#b97c42': 'd', '#8a5426': 'x' }, g: ['#1f8a4c', '#146237'],
+ back: `<g class="tail"><path d="M66 214C24 214 14 176 40 164 58 158 60 182 44 184" fill="none" stroke="#2b1a12" stroke-width="27" stroke-linecap="round"/><path d="M66 214C24 214 14 176 40 164 58 158 60 182 44 184" fill="none" stroke="#dca267" stroke-width="17" stroke-linecap="round"/></g>`,
+ mid: two(122, `<path d="M66 46C30 34 12 66 16 112 20 132 40 130 50 112 58 92 62 70 78 56Z" fill="#8a5426" ${K}/>`) + `<ellipse cx="166" cy="104" rx="25" ry="29" fill="#8a5426"/><path d="M112 40Q122 74 132 96 142 74 136 38Z" fill="#fff1dc"/><ellipse cx="132" cy="141" rx="38" ry="25" fill="#fff1dc"/>` + nose('#2b1a12') + smile(132, 142),
+ eyes: look(98, 166, 104, 132, 146) });
+const ech = pet({ n: 'Ếch ộp', m: '#86cf5e', d: '#5dab3d', b: '#f3f8cf', f: '#86cf5e', r: '#ff9d7a', c: { '#86cf5e': 'm', '#5dab3d': 'd', '#3f8428': 'x' }, g: ['#ff8a3d', '#d2601a'], top: '125 24', eye: '125 54',
+ ear: two(125, `<circle cx="84" cy="54" r="31" fill="#86cf5e" ${K}/>`),
+ mid: `<path d="M56 62q30-26 60 0v22H56ZM134 62q30-26 60 0v22h-60Z" fill="#86cf5e"/>` + two(125, `<circle cx="84" cy="54" r="21" fill="#fff" ${K} stroke-width="4"/>`) + `<path d="M78 126Q130 160 180 124" ${line}/><path d="M118 106v4M138 106v4" stroke="#2b1a12" stroke-width="6" stroke-linecap="round"/><path d="M150 52h0M96 164q10 4 18 4" stroke="#3f8428" stroke-width="8" stroke-linecap="round"/>`,
+ eyes: look(86, 164, 55, 130, 142, .8) });
+const vit = pet({ n: 'Vịt vàng', m: '#ffd94f', d: '#eab023', b: '#fff4bd', f: '#ff9a2f', r: '#ff9d6b', c: { '#ffd94f': 'm', '#eab023': 'd', '#c98608': 'x' }, g: ['#1f9fae', '#157786'],
+ back: `<g class="tail"><path d="M74 224C40 222 22 200 14 170 38 176 58 178 78 188Z" fill="#ffd94f" ${K}/></g>`, bare: `<path d="M118 40C104 18 112 8 124 4 122 16 128 22 134 12 142 20 138 32 130 40Z" fill="#ffd94f" ${K}/>`,
+ mid: `<path d="M92 128Q132 104 176 126 186 140 170 146 132 160 98 146 82 138 92 128Z" fill="#ff9a2f" ${K}/><path d="M92 136Q134 146 176 134" ${line} stroke-width="4"/><path d="M120 122v2M144 121v2" stroke="#2b1a12" stroke-width="5" stroke-linecap="round"/>`,
+ eyes: look(94, 168, 96, 132, 146) });
+const capy = pet({ n: 'Capybara', m: '#c08e5c', d: '#98693b', b: '#e6c49a', f: '#7a5230', r: '#f08a70', c: { '#c08e5c': 'm', '#98693b': 'd', '#a9764a': 'x' }, g: ['#8d5bff', '#6537d1'], top: '122 42',
+ ear: two(122, `<ellipse cx="62" cy="48" rx="18" ry="20" fill="#98693b" ${K}/><ellipse cx="63" cy="50" rx="8" ry="10" fill="#e8a99a"/>`), bare: `<circle cx="122" cy="20" r="20" fill="#ff9a2f" ${K}/><path d="M122 2C130-10 146-8 150-2 144 8 130 10 122 2Z" fill="#54b263" ${K} stroke-width="4"/><path d="M110 16q3-7 10-8" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>`,
+ mid: `<path d="M88 122Q90 100 134 100T180 122Q186 164 134 166T88 122Z" fill="#a9764a" ${K}/><path d="M112 114q6-6 12 0M144 114q6-6 12 0" ${line}/><path d="M134 122v14" ${line} stroke-width="4"/>` + smile(134, 140),
+ eyes: look(84, 180, 90, 134, 142, .8).replace('</g>', '<path d="M68 80h32M164 80h32" stroke="#2b1a12" stroke-width="7" stroke-linecap="round"/></g>') });
+const gau = pet({ n: 'Gấu trúc', m: '#fbfaf3', d: '#dcddd6', b: '#ffffff', f: '#3a4046', c: { '#fbfaf3': 'm', '#dcddd6': 'd', '#3a4046': 'x' }, g: ['#d92b22', '#a81712'],
+ ear: two(122, `<circle cx="58" cy="54" r="25" fill="#3a4046" ${K}/>`),
+ mid: `<ellipse cx="96" cy="108" rx="24" ry="29" transform="rotate(24 96 108)" fill="#3a4046"/><ellipse cx="168" cy="108" rx="24" ry="29" transform="rotate(-24 168 108)" fill="#3a4046"/>` + [99, 165].map(e => `<circle cx="${e}" cy="106" r="17" fill="#fff"/>`).join('') + nose('#2b1a12', 128) + smile(132, 148),
+ eyes: look(99, 165, 106, 132, 150, .82), bare: `<g transform="rotate(24 176 40)"><path d="M172 62V26" stroke="#2b1a12" stroke-width="12" stroke-linecap="round"/><path d="M172 62V26" stroke="#54b263" stroke-width="5" stroke-linecap="round"/><path d="M172 30C160 24 152 12 152 0 166 4 174 14 172 30ZM172 30C182 26 194 18 196 6 182 6 174 16 172 30Z" fill="#6fce6d" ${K} stroke-width="4"/></g>` });
+const rong = pet({ n: 'Khủng long', m: '#5fc0aa', d: '#3d9a85', b: '#fbf0b4', f: '#5fc0aa', c: { '#5fc0aa': 'm', '#3d9a85': 'd', '#ff8a3d': 'x' }, g: ['#ffcf33', '#d99a12'],
+ back: `<g class="tail"><path d="M80 236C30 244 2 216 6 168 26 196 48 196 82 190Z" fill="#5fc0aa" ${K}/><path d="M10 186l-14-8 6 22M20 208l-18 2 14 14" fill="#ff8a3d" ${K} stroke-width="4"/></g>`,
+ ear: `<path d="M44 78L20 62 40 46ZM62 54L46 28 78 34ZM92 42L88 10 118 30ZM126 38L138 8 154 36ZM164 44L190 24 188 58Z" fill="#ff8a3d" ${K}/>`,
+ mid: `<path d="M86 132Q90 108 134 108T184 130Q182 164 134 166T86 132Z" fill="#fbf0b4"/><path d="M118 120v3M148 120v3" stroke="#2b1a12" stroke-width="7" stroke-linecap="round"/><path d="M96 140Q134 158 174 138" ${line}/><path d="M112 146l5 11 7-8M148 149l7 9 5-11" fill="#fff" ${K} stroke-width="3"/>`,
+ eyes: look(94, 172, 90, 134, 144, .95) });
+
 const fish = `<svg viewBox="0 0 90 50"><path d="M62 25L86 6v38Z" fill="#8fa9ad" ${K}/><path d="M4 26C16 6 46 4 66 25 46 46 16 46 4 26Z" fill="#c4d6d8" ${K}/><path d="M30 14v24M40 13v25M50 16v18" stroke="#7b979b" stroke-width="4"/><circle cx="17" cy="23" r="4" fill="#2b1a12"/></svg>`;
 const holes = [[24, 20], [36, 16], [48, 16], [60, 20], [24, 32], [36, 34], [48, 34], [60, 31]].map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#c79a3a"/>`).join('');
 const slipper = `<svg viewBox="0 0 90 50"><path d="M4 26C4 8 22 6 40 9S84 6 86 24 66 43 46 41 4 46 4 26Z" fill="#f6dc9a" ${K}/>${holes}<path d="M20 25Q44 6 56 25M20 25Q44 44 56 25" fill="none" stroke="#2b1a12" stroke-width="9" stroke-linecap="round"/><path d="M20 25Q44 6 56 25M20 25Q44 44 56 25" fill="none" stroke="#d9a441" stroke-width="4" stroke-linecap="round"/></svg>`;
@@ -87,5 +129,5 @@ const bg = `<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop off
 ${plant(262, 1)}${plant(938, .9)}${plant(60, 1.2)}${plant(1150, 1.15)}`;
 
 const ammo = (w, c) => { const i = w.ammo && ITEM('ammo', w.ammo); return i ? `<svg viewBox="0 0 90 50" overflow="visible">${i.s}</svg>` : c === 'cat' ? fish : slipper; };
-window.ART = { cat, pig, ammo, bg };
+window.ART = { cat, pig, cho, ech, vit, capy, gau, rong, ammo, bg };
 }
