@@ -8,7 +8,7 @@ const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 /* ---------- kho từ ---------- */
-const LV = ['b1', 'b2', 'c1'], LVN = { b1: 'B1 vừa', b2: 'B2 khá', c1: 'C1 cao' };
+const LV = ['b1', 'b2', 'c1'], LVN = { b1: 'Dễ', b2: 'Vừa', c1: 'Nâng cao' };
 const BANK = new Map();
 for (const t of TOPICS) for (const l of LV) for (const w of t[l]) BANK.set(w[0], { w, lv: l });
 const parseCustom = s => { const seen = new Set(), out = []; for (const l of s.split('\n')) { const m = l.split(/\s*[=:]\s*/); if (m.length < 2) continue; const a = m[0].trim().slice(0, 28), b = m.slice(1).join(' ').trim().slice(0, 32); if (!a || !b || seen.has(a.toLowerCase()) || seen.has('=' + b.toLowerCase())) continue; seen.add(a.toLowerCase()).add('=' + b.toLowerCase()); out.push([a, '', b]); } return out; };
@@ -29,7 +29,7 @@ const READ = 10000, PICK = 15000, SELF = 8; // đọc đề 10 giây rồi mới
 
 const OPENS = { c: ['Đọc hết câu rồi hẵng chọn, đừng đoán mò.', 'Điền từ. Câu có gợi ý hết rồi đó, mở mắt ra.'], v: ['Nói to lên, mic không cắn đâu.', 'Nhìn nghĩa, nói tiếng Anh. Lí nhí là t không nghe.'] };
 const OPENR = ['Mỗi câu chỉ một đứa được chọn. Đọc 10 giây, mở khóa là giành.', 'Giành câu. Chậm tay thì ngồi coi đứa kia ăn XP.', 'Bấm nhanh mà sai thì tự ăn đấm nha.'];
-const KIND = [['auto', 'Tự động, đổi bài liên tục'], ['x', 'Giành câu: trộn hết các dạng'], ['q', 'Giành câu: từ vựng'], ['c', 'Giành câu: điền vào câu'], ['g', 'Giành câu: ngữ pháp + cụm Speaking'], ['v', 'Nói bằng mic'], ['n', `Nối từ (từ level ${MATCH + 1})`]];
+const KIND = [['auto', 'Tự động, đổi bài liên tục'], ['x', 'Giành câu: trộn hết các dạng'], ['q', 'Giành câu: từ vựng'], ['c', 'Giành câu: điền vào câu'], ['g', 'Giành câu: ngữ pháp + cụm hằng ngày'], ['v', 'Nói bằng mic'], ['n', `Nối từ (từ level ${MATCH + 1})`]];
 
 /* ---------- hồ sơ (XP, streak, sổ nợ, tỉ số) ---------- */
 const KEY = 'meoheo1';
@@ -54,7 +54,19 @@ const gap = () => P.last ? Math.round((new Date(ymd(new Date()) + 'T12:00') - ne
 const liveStreak = () => { const g = gap(); return g <= 1 || (g === 2 && P.free > 0) ? P.streak : 0; };
 const touchDay = () => { const g = gap(); if (g === 0) return ''; let m = ''; if (g === 1) P.streak++; else if (g === 2 && P.free > 0) { P.free--; P.streak++; m = 'Hôm qua m trốn, t trừ một ngày phép. Chuỗi còn sống.'; } else P.streak = 1; P.last = ymd(new Date()); P.best = Math.max(P.best, P.streak); if (P.streak % 7 === 0) P.free = Math.min(2, P.free + 1); return m; };
 
+/* Nhiệm vụ mỗi ngày: 3 việc, đổi theo ngày, hai máy cùng ngày thì giống nhau. Lưu ở P.q */
+const QUEST = [['r', 'Đánh xong 2 round', 2, 15], ['ok', 'Trả lời đúng 12 câu', 12, 20], ['w', 'Thắng 1 trận', 1, 15], ['cb', 'Đúng 4 câu liền một mạch', 4, 15], ['g', 'Đúng 3 câu ngữ pháp', 3, 20], ['cl', 'Một round sai không quá 2 câu', 1, 20]];
+const quests = () => { const d = ymd(new Date()), n = Math.round(new Date(d + 'T12:00') / 864e5); if (P.q?.day !== d) P.q = { day: d, v: {} }; P.q.v ||= {}; return [0, 2, 3].map(k => QUEST[(n + k) % 6]); };
+function questDone(r) { // r: kết quả round vừa xong. Trả về các nhiệm vụ mới xong và cộng XP luôn
+  const out = []; for (const q of quests()) { const [id, , need, xp] = q, a = P.q.v[id] || 0; if (a >= need) continue; const b = Math.min(need, id === 'cb' ? Math.max(a, r.cb) : a + r[id]); P.q.v[id] = b; if (b >= need) { P.xp += xp; out.push(q); } }
+  return out;
+}
+function paintQuests() {
+  const L = quests(), n = L.filter(q => (P.q.v[q[0]] || 0) >= q[2]).length;
+  for (const id of ['quests', 'quests2']) $(id).replaceChildren(el('h2', '', n === 3 ? 'Xong hết nhiệm vụ. Mai có bài mới.' : 'Nhiệm vụ hôm nay'), ...L.map(([k, t, need, xp]) => { const v = P.q.v[k] || 0, e = el('div', 'quest' + (v >= need ? ' ok' : '')), b = el('div', 'bar'), i = el('i'); i.style.width = 100 * v / need + '%'; b.append(i); e.append(el('b', '', t), el('span', '', v >= need ? `Đã nhận ${xp} XP` : `${v}/${need}, thưởng ${xp} XP`), b); return e; }));
+}
 function paintProfile() {
+  paintQuests();
   const r = rank(P.xp), nx = RANK[r + 1], owe = Object.keys(P.debts).length, st = liveStreak();
   for (const s of ['', '2']) {
     $('prof' + s).replaceChildren(el('span', '', `Level ${r + 1}: ${RANK[r][1]}`), el('span', '', `${P.xp} XP`), el('span', '', st ? `Chuỗi ${st} ngày, còn ${P.free} ngày phép` : 'Chưa có chuỗi ngày nào'), el('span', '', owe ? `Sổ nợ: ${owe} từ` : 'Sổ nợ sạch'));
@@ -94,44 +106,45 @@ const sfx = {
   win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, f, .2, 'triangle', .16, i * .12)), lose: () => [392, 349, 311, 196].forEach((f, i) => tone(f, f * .97, .28, 'triangle', .14, i * .2))
 };
 
-// Giọng: Anh-Anh có sẵn trong máy, máy nào không có mới tải giọng Anh-Anh dự phòng (voice.js)
+// Giọng: Anh-Anh có sẵn trong máy, máy nào không có mới tải giọng Anh-Anh dự phòng (thư mục s)
 const synth = 'speechSynthesis' in window ? speechSynthesis : null;
 let voices = [], synthBad = false, clipsAsked = null, lastU = null, speakNo = 0;
 const loadVoices = () => { voices = synth ? synth.getVoices() : []; };
 loadVoices(); if (synth) synth.addEventListener?.('voiceschanged', loadVoices);
 const gbVoice = () => { const g = voices.filter(v => /^en[-_]GB/i.test(v.lang)); return g.find(v => /natural|google|sonia|libby|ryan|daniel|kate|serena|martha|arthur/i.test(v.name)) || g[0]; };
 const enVoice = () => voices.find(v => /^en/i.test(v.lang));
-const clips = () => window.VOICE ? Promise.resolve(window.VOICE) : clipsAsked ||= new Promise(r => { const s = el('script'); s.src = 'voice.js'; s.onload = () => r(window.VOICE || {}); s.onerror = () => { clipsAsked = null; r({}); }; document.head.append(s); });
-const bufs = new Map();
-async function clip(w) { if (!ac) return null; if (bufs.has(w)) return bufs.get(w); const b = (await clips())[w]; if (!b) return null; let buf = await ac.decodeAudioData(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer).catch(() => null); const ms = window.VOICE_CUT?.[w]; if (buf && ms) buf = trimTail(buf, ms, /[dɡb]\/$/.test(BANK.get(w)?.w[1] || '')); bufs.set(w, buf); return buf; }
-// Giọng dự phòng hay kéo thêm “ơ” sau phụ âm cuối (confident-ơ). VOICE_CUT ghi mốc bật phụ âm cuối (ms):
-// sau mốc đó lọc bỏ phần có thanh, chỉ chừa hơi bật rồi tắt nhanh. Phụ âm hữu thanh (d, g, b) thì giữ tiếng, chỉ tắt nhanh.
-function trimTail(buf, ms, voiced) {
-  const sr = buf.sampleRate, d = buf.getChannelData(0), b = Math.round(ms / 1000 * sr), n = Math.min(d.length, b + Math.round(.13 * sr)); if (b < sr * .05 || b >= d.length) return buf;
-  const o = ac.createBuffer(1, n, sr), x = o.getChannelData(0), k = 1 / (1 + 2 * Math.PI * 1800 / sr), s = b - Math.round(.03 * sr); x.set(d.subarray(0, n));
-  let y1 = 0, y2 = 0, p1 = d[s - 1], p2 = 0;
-  for (let i = s; i < n; i++) {
-    y1 = k * (y1 + d[i] - p1); p1 = d[i]; y2 = k * (y2 + y1 - p2); p2 = y1; const t = (i - b) / sr - .012; if (t < 0) continue;
-    const m = Math.min(1, t / .01); x[i] = voiced ? d[i] * Math.max(0, 1 - t / .06) : (d[i] * (1 - m) + y2 * m) * Math.max(0, 1 - t / .105) ** 1.5;
-  }
-  return o;
+/* Giọng thu sẵn cho máy không có giọng Anh-Anh: s/m.json ghi [nhóm, vị trí, độ dài], tiếng nằm trong s/<nhóm>.mp3.
+   Khóa: từ hoặc cụm viết thẳng; "c?từ" câu điền còn trống, "c!từ" câu điền đủ; "g?cấp/số", "g!cấp/số" cho ngữ pháp. */
+const clips = () => clipsAsked ||= fetch('s/m.json').then(r => r.ok ? r.json() : Promise.reject()).catch(() => { clipsAsked = null; return {}; });
+const bufs = new Map(), packs = new Map();
+let probe = null;
+async function piece(f, a, n) { // xin đúng đoạn cần nghe; lần đầu dò xem máy chủ có cho cắt không, không cho thì tải cả gói đúng một lần rồi nhớ
+  const all = () => { if (!packs.has(f)) packs.set(f, fetch(f).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).catch(e => { packs.delete(f); throw e; })); return packs.get(f).then(b => b.slice(a, a + n)); };
+  const cut = async () => { const r = await fetch(f, { headers: { Range: `bytes=${a}-${a + n - 1}` } }); if (r.status === 206) { const b = await r.arrayBuffer(); if (b.byteLength === n) return b; } else r.body?.cancel().catch(() => {}); return null; };
+  if (!probe) { let b = null; probe = cut().then(x => !!(b = x), () => { probe = null; return false; }); return await probe ? b : all(); }
+  return await probe && await cut() || all();
+}
+async function clip(k) {
+  if (!ac) return null; if (bufs.has(k)) return bufs.get(k);
+  const M = await clips(), m = Object.hasOwn(M, k) && M[k]; if (!m) return null;
+  const b = await piece(`s/${m[0]}.mp3`, m[1], m[2]).catch(() => null), buf = b && await ac.decodeAudioData(b).catch(() => null); if (buf) bufs.set(k, buf); return buf;
 }
 const sayDevice = (w, v) => new Promise(res => {
   const u = lastU = new SpeechSynthesisUtterance(w); u.voice = v; u.lang = v.lang; u.rate = .9; let started = false, done = false;
   const end = ok => { if (!done) { done = true; clearTimeout(a); clearTimeout(b); res(ok); } };
   u.onstart = () => started = true; u.onend = () => end(true); u.onerror = e => end(/interrupted|canceled/.test(e.error));
-  const a = setTimeout(() => { if (!started) { synth.cancel(); end(false); } }, 1800), b = setTimeout(() => end(true), 4500);
+  const a = setTimeout(() => { if (!started) { synth.cancel(); end(false); } }, 1800), b = setTimeout(() => end(true), Math.max(4500, w.length * 110 + 2500));
   synth.speak(u);
 });
 let curSrc = null;
-async function speak(w) {
+async function speak(w, say = w) { // w là khóa giọng thu sẵn, say là lời cho giọng trong máy đọc
   const n = ++speakNo; if (synth && (synth.speaking || synth.pending)) synth.cancel(); try { curSrc?.stop(); } catch {}
   if (P.mute) return void await sleep(900);
   let v = !synthBad && gbVoice();
-  if (v) { if (await sayDevice(w, v)) return; synthBad = true; }
+  if (v) { if (await sayDevice(say, v)) return; synthBad = true; }
   const b = await clip(w); if (n !== speakNo) return;
   if (b) { const s = curSrc = ac.createBufferSource(); s.buffer = b; s.connect(out); s.start(); return void await sleep(b.duration * 1000); }
-  if (synth && (v = enVoice()) && await sayDevice(w, v)) return;
+  if (synth && (v = enVoice()) && await sayDevice(say, v)) return;
   await sleep(900);
 }
 
@@ -223,7 +236,7 @@ const dmg = (combo, hp) => 5 + Math.min(combo - 1, 5) + (hp <= 30 ? 3 : 0); // h
 function botNet(i) {
   const [name, pace, miss] = [['Máy gà', 5000, .25], ['Máy thường', 3400, .12], ['Máy trâu', 2200, .05]][i];
   const me = {}, o = { uid: 'bot', n: name, c: ['vit', 'capy', 'rong'][i], w: [{}, { eye: 'pixel', neck: 'buom' }, { head: 'mien', neck: 'vang', aura: 'lua', name: 'lua', ammo: 'saurieng' }][i], sl: ['Cục tác?', 'Đang nạp từ điển…', 'Khóc trước đi cho quen.'][i], s: 0, k: 0, d: [0, 0, 0, 0, 0, 0] }; let next = 0, combo = 0, t0 = 0, plan = null;
-  const wait = () => now() + pace * ({ v: 1.6, c: 1.4, x: 1.2 }[S.mode] || 1) * (.6 + Math.random() * .8);
+  const wait = () => now() + (S.mode === 'v' ? READ : 0) + pace * ({ v: 1.6, c: 1.4, x: 1.2 }[S.mode] || 1) * (.6 + Math.random() * .8);
   return {
     kind: 'bot', set(p) { Object.assign(me, p); }, open() { setTimeout(() => hooks.opp(o), 300); }, free() {}, leave() {},
     tick() {
@@ -235,7 +248,7 @@ function botNet(i) {
         if (plan?.id !== id) plan = { id, ms: Math.min(PICK - 500, [6200, 3600, 1700][i] * (.55 + Math.random() * .9)), pick: Math.random() < [.34, .17, .07][i] ? (a + 1) % S.qs[S.at].o.length : a };
         if (now() - Q.at >= plan.ms) { o.cl = [S.no, S.at, plan.pick, Math.round(plan.ms)]; hooks.opp(o); } return;
       }
-      if (!next) { t0 = now(); next = wait() + 800; }
+      if (now() < S.t0) return; if (!next) { t0 = now(); next = wait() + 800; }
       if (now() < next) return; next = wait(); const d = [...o.d];
       if (Math.random() < miss) { combo = 0; d[3]++; next += 1200; } else { combo++; d[1] += dmg(combo, 100 - me.d[1]); d[2]++; d[4] = Math.max(d[4], combo); if (d[1] >= 100) d[5] = Math.round(now() - t0); }
       o.d = d; hooks.opp(o);
@@ -255,8 +268,15 @@ function cleanRd(r) { // đề do chủ phòng ra. Đề hỏng một câu là b
   const qs = RACE(m) ? (Array.isArray(r.qs) ? r.qs : []).slice(0, 24).map(q => build(q, ws)) : []; if (RACE(m) && (!qs.length || qs.includes(null))) return null;
   return { no: int(r.no), s: int(r.s, 90) || 60, m, ws, qs };
 }
-const clean = o => ({ uid: str(o.uid, 24), n: str(o.n, 14).trim() || 'Đứa kia', c: typeof o.c === 'string' && ITEM('nv', o.c) ? o.c : 'cat', w: Object.fromEntries(SHOP.filter(s => s.id !== 'say' && s.id !== 'nv' && typeof o.w?.[s.id] === 'string' && ITEM(s.id, o.w[s.id])).map(s => [s.id, o.w[s.id]])), sl: str(o.sl, 44).trim(), s: int(o.s), k: int(o.k), nx: int(o.nx) || 1, go: int(o.go), rk: int(o.rk, 5), d: Array.from({ length: 6 }, (_, i) => int(o.d?.[i])), q: (Array.isArray(o.q) ? o.q : []).filter(w => BANK.has(w)).slice(0, 3), cfg: cleanCfg(o.cfg),
+const clean = o => ({ uid: str(o.uid, 24), n: str(o.n, 14).trim() || 'Đứa kia', c: typeof o.c === 'string' && ITEM('nv', o.c) ? o.c : 'cat', w: Object.fromEntries(SHOP.filter(s => s.id !== 'say' && s.id !== 'nv' && typeof o.w?.[s.id] === 'string' && ITEM(s.id, o.w[s.id])).map(s => [s.id, o.w[s.id]])), sl: str(o.sl, 44).trim(), s: int(o.s), k: int(o.k), nx: int(o.nx) || 1, go: int(o.go), rk: int(o.rk, 5), d: Array.from({ length: 6 }, (_, i) => int(o.d?.[i])), q: (Array.isArray(o.q) ? o.q : []).filter(w => BANK.has(w)).slice(0, 3), cfg: cleanCfg(o.cfg), em: Array.isArray(o.em) ? [int(o.em[0]), int(o.em[1], EMO.length - 1)] : null,
   rd: cleanRd(o.rd), cl: Array.isArray(o.cl) ? [0, 1, 2, 3].map(i => int(o.cl[i])) : null, r: o.r && Array.isArray(o.r.rs) ? { no: int(o.r.no), rs: o.r.rs.slice(0, 24).map(x => [x?.[0] === 'h' || x?.[0] === 'g' ? x[0] : '', int(x?.[1], 1), int(x?.[2], 9)]) } : null, v: o.v ? { no: int(o.v.no), win: str(o.v.win, 1), hh: int(o.v.hh, 100), hg: int(o.v.hg, 100) } : null });
+const EMO = ['Gà quá trời!', 'Nhanh tay lên coi.', 'Ủa, học bài chưa?', 'Ăn may thôi.', 'Tha cho t đi…', 'Rồi rồi, m giỏi.'], EMB = ['Máy không biết quê.', 'Đang tải câu khịa…', 'Nói nhiều quá, đấm đi.', 'Bíp. Bíp. M dở.'];
+let emN = 0, emAt = -1e4;
+function emote(i) { $('emos').hidden = true; $('emo').setAttribute('aria-expanded', 'false'); if (!S.role || !S.opp || now() - emAt < 1800) return; emAt = now(); set({ em: [++emN, i] }); bubble($('fA'), EMO[i], 2200); const tk = S.net; if (tk.kind === 'bot') setTimeout(() => { if (S.net === tk && S.phase !== 'shop') bubble($('fB'), pick(EMB), 2200); }, 1100); }
+const paintEmo = () => { const ok = !!S.role && !!S.opp && !['home', 'shop'].includes(S.phase); $('emo').hidden = !ok; if (!ok) { $('emos').hidden = true; $('emo').setAttribute('aria-expanded', 'false'); } };
+$('emos').append(...EMO.map((t, i) => { const b = el('button', '', t); b.onclick = () => emote(i); return b; }));
+$('emo').onclick = () => { const h = $('emos').hidden = !$('emos').hidden; $('emo').setAttribute('aria-expanded', String(!h)); };
+addEventListener('pointerdown', e => { if (!$('emos').hidden && !e.target.closest('#emos,#emo')) { $('emos').hidden = true; $('emo').setAttribute('aria-expanded', 'false'); } });
 const idle = () => S.phase === 'room' || S.phase === 'result' || (S.phase === 'shop' && !!S.role), host = () => S.role === 'h';
 const debtTop = () => Object.keys(P.debts).filter(w => BANK.has(w)).slice(0, 3);
 
@@ -297,7 +317,7 @@ function gecko(head, line, bad) { const s = $('say'); s.className = 'say' + (bad
 function phase(p) {
   S.phase = p; $('app').dataset.phase = p;
   $('home').hidden = p !== 'home'; $('room').hidden = p !== 'room'; $('learn').hidden = !['count', 'learn', 'wait'].includes(p); $('board').hidden = p !== 'fight' || S.mode !== 'n'; $('quiz').hidden = p !== 'fight' || S.mode === 'n'; if (p !== 'fight') stopMic(); $('gk').hidden = p !== 'fight' && p !== 'result'; $('result').hidden = p !== 'result'; $('shop').hidden = p !== 'shop';
-  $('logo').hidden = p !== 'home'; $('hud').hidden = p === 'home' || p === 'room' || p === 'shop'; $('panel').scrollTop = 0;
+  $('logo').hidden = p !== 'home'; $('hud').hidden = p === 'home' || p === 'room' || p === 'shop'; $('panel').scrollTop = 0; paintEmo();
 }
 const mkCode = () => String(1000 + Math.floor(Math.random() * 9000));
 // nhớ phòng đang ở: qua Messenger gửi mã xong quay lại, trình duyệt có tải lại trang thì vẫn vô đúng phòng cũ
@@ -330,7 +350,7 @@ hooks.opens = list => { const b = $('opens'); b.hidden = !list.length; b.replace
 hooks.opp = raw => {
   if (!S.role) return;
   if (!raw) { if (S.opp && !S.gone) S.gone = setTimeout(oppGone, idle() ? 25000 : 10000); return; }
-  clearTimeout(S.gone); S.gone = 0; const first = !S.opp; S.opp = clean(raw);
+  clearTimeout(S.gone); S.gone = 0; const first = !S.opp, em0 = S.opp?.em?.[0]; S.opp = clean(raw); if (!first && S.opp.em && S.opp.em[0] !== em0 && S.phase !== 'shop') bubble($('fB'), EMO[S.opp.em[1]], 2200);
   if (first) { clearTimeout(S.find); sfx.bell(); if (S.net.kind !== 'bot') toast(`${S.opp.n} đã vô. Sắp có đứa khóc.`, 2200); setTimeout(() => { if (S.phase === 'room' && S.opp) bubble($('fB'), S.opp.sl); }, S.net.kind === 'bot' ? 500 : 2300); }
   step();
 };
@@ -350,6 +370,7 @@ $('topic').onchange = e => { cfgSet({ t: e.target.value }); paintRoom(); };
 seg('lv', LV.map(l => [l, LVN[l]]), c => c.l, l => cfgSet({ l })); seg('wc', [6, 8, 10, 12].map(n => [n, n]), c => c.w, w => cfgSet({ w })); seg('tm', [45, 60, 90].map(n => [n, n]), c => c.s, s => cfgSet({ s }));
 $('custom').value = P.custom; $('custom').oninput = e => { P.custom = e.target.value; keep(); };
 function paintRoom() {
+  paintEmo();
   if (S.phase === 'result') return paintAgain(); if (S.phase !== 'room') return;
   const o = S.opp, bot = S.net.kind === 'bot', c = host() ? P.cfg : o?.cfg || P.cfg, rdy = S.me.s === S.nx;
   roomFighters(); $('rlabel').hidden = bot; $('roomcode').textContent = bot ? 'Đấm máy' : S.code; $('cp').hidden = bot || !!o;
@@ -361,16 +382,19 @@ function paintRoom() {
   $('tm').parentElement.hidden = RACE(modeOf(c));
   const low = lowLevel(), m = o && modeOf(c); $('kind').value = c.k || 'auto'; $('kind').disabled = !host(); for (const x of $('kind').options) if (x.value === 'n') x.disabled = low;
   $('mode').hidden = !o; $('mode').textContent = !o ? '' : {
-    n: 'Round này nối từ. Đủ level rồi, hết đường xin trắc nghiệm.', q: 'Round này giành câu từ vựng. ' + LUAT, c: 'Round này giành câu điền từ. ' + LUAT, g: 'Round này ngữ pháp với cụm IELTS Speaking. ' + LUAT,
-    v: micBad ? 'Round này bài nói, mà trình duyệt của m không nghe được mic nên m làm trắc nghiệm thay.' : 'Round này nhìn nghĩa, nói từ tiếng Anh vô mic. Bấm Start thì cho phép dùng mic nha. Giọng nói do trình duyệt gửi cho Google hoặc Apple nhận dạng.',
-    x: `Round này giành câu, trộn từ vựng, nghe, điền câu, cụm Speaking, ngữ pháp. ${LUAT}`
+    n: 'Round này nối từ. Đọc đề 10 giây rồi mới được nối, bấm từ tiếng Anh thì nghe đọc. Đủ level rồi, hết đường xin trắc nghiệm.', q: 'Round này giành câu từ vựng. ' + LUAT, c: 'Round này giành câu điền từ. ' + LUAT, g: 'Round này ngữ pháp với cụm nói hằng ngày. ' + LUAT,
+    v: micBad ? 'Round này bài nói mà m phải chọn đáp án thay. ' + micWhy() : 'Round này nhìn nghĩa, đọc đề 10 giây rồi nói từ tiếng Anh vô mic. T thu rồi nghe coi m nói đúng từ không, được thử 3 lần. Bấm Start thì cho phép dùng mic nha. Giọng nói do trình duyệt gửi cho Google hoặc Apple nhận dạng.',
+    x: `Round này giành câu, trộn từ vựng, nghe, điền câu, cụm nói hằng ngày, ngữ pháp. ${LUAT}`
   }[m];
 }
 const lowLevel = () => Math.min(rank(P.xp), S.net?.kind === 'bot' ? 9 : S.opp?.rk ?? 0) < MATCH; // theo đứa level thấp hơn cho công bằng
 const LUAT = 'Mỗi câu đọc đề 10 giây rồi mở khóa, ai bấm trước mới được tính. Đúng thì ăn XP một mình, sai thì tự mất máu.';
 const modeOf = c => { const k = c?.k || 'auto'; return k === 'auto' ? (lowLevel() || S.nx % 2 ? 'x' : 'n') : k === 'n' && lowLevel() ? 'x' : k; }; // tự động: đủ level thì xen kẽ giành câu với nối từ
 $('swap').onclick = () => openShop('nv');
-$('cp').onclick = () => navigator.clipboard.writeText(S.code).then(() => toast('Chép rồi. Gửi cho nạn nhân đi.')).catch(() => toast('Máy không cho chép. 4 số thôi, gõ tay đi.'));
+const LINK = window.claude ? 'https://claude.ai/artifact/7q3tcF9Qtx43zzQCXttiEP' : location.origin + location.pathname, moi = () => (location.hash.match(/^#(\d{4})$/) || [])[1];
+$('cp').onclick = () => navigator.clipboard.writeText(`Vô đấm từ vựng với t: ${LINK}#${S.code} (mã phòng ${S.code})`).then(() => toast('Chép link rồi. Gửi cho nạn nhân, nó bấm là có sẵn mã.')).catch(() => toast('Máy không cho chép. 4 số thôi, đọc cho nó gõ đi.'));
+function invited() { const c = moi(); if (!c || S.role) return false; $('code').value = c; $('jn').classList.add('go'); toast(`Có đứa rủ m vô phòng ${c}. Đặt tên rồi bấm Vào phòng.`, 7000); return true; }
+addEventListener('hashchange', invited);
 $('st').onclick = $('again').onclick = () => {
   if (!S.opp) return;
   if (host() && P.cfg.t === 'tu' && parseCustom(P.custom).length < 6) { phase('room'); paintRoom(); return toast('Nhập ít nhất 6 cặp từ khác nhau đã, đừng lười.'); }
@@ -379,7 +403,7 @@ $('st').onclick = $('again').onclick = () => {
 $('out').onclick = $('out2').onclick = () => quit();
 $('cfgb').onclick = () => { phase('room'); mood($('fA'), 'n'); mood($('fB'), 'n'); paintRoom(); };
 $('mk').onclick = () => enter(online, 'h', mkCode());
-$('jn').onclick = () => { const c = $('code').value.replace(/\D/g, ''); if (c.length !== 4) return toast('Mã phòng là 4 số. Đếm lại coi.'); enter(online, 'g', c); };
+$('jn').onclick = () => { const c = $('code').value.replace(/\D/g, ''); if (c.length !== 4) return toast('Mã phòng là 4 số. Đếm lại coi.'); $('jn').classList.remove('go'); if (moi() && !window.claude) history.replaceState(null, '', location.pathname + location.search); enter(online, 'g', c); };
 $('code').onkeydown = e => { if (e.key === 'Enter' && !$('jn').disabled) $('jn').click(); };
 $('name').value = P.name; $('name').oninput = e => { P.name = e.target.value.trim(); keep(); };
 $('bots').append(...['Gà', 'Thường', 'Trâu'].map((t, i) => { const b = el('button', 'b s', t); b.onclick = () => enter(botNet(i), 'h', '----'); return b; }));
@@ -416,11 +440,11 @@ function deal() { // chủ phòng ra đề: nhiều nhất 1 từ trong sổ n�
   const rd = { no, s: c.s, m, ws }; if (RACE(m)) rd.qs = makeQs(m, c, t, ws); S.nx = no + 1; set({ rd, nx: no + 1, go: 0, v: null, r: null }); begin(clean({ rd }).rd);
 }
 async function begin(rd) {
-  stash(); const tk = ++S.tk; Object.assign(S, { no: rd.no, words: rd.ws, qs: rd.qs, rs: [], done: 0, at: 0, odd: [rd.no, 0, 0, 0, 0, 0], secs: RACE(rd.m) ? READ / 1000 : rd.s, mode: rd.m, od: 0, combo: 0, badRun: 0, wrong: new Set(), right: new Set(), paid: [], gain: 0, lock: false, grace: 0, saw: new Set() });
+  stash(); const tk = ++S.tk; Object.assign(S, { no: rd.no, words: rd.ws, qs: rd.qs, rs: [], done: 0, at: 0, odd: [rd.no, 0, 0, 0, 0, 0], secs: RACE(rd.m) ? READ / 1000 : rd.m === 'v' ? Math.max(rd.s, rd.ws.length * (READ / 1000 + 10)) : rd.s, mo: false, mode: rd.m, od: 0, combo: 0, badRun: 0, wrong: new Set(), right: new Set(), paid: [], gain: 0, lock: false, grace: 0, saw: new Set() });
   { const k = [...new Set([...rd.ws.map(w => w[0]).filter(w => BANK.has(w)), ...rd.qs.map(q => q.key).filter(x => x.startsWith('g/'))])]; P.seen = [...P.seen.filter(x => !k.includes(x)), ...k].slice(-650); keep(); }
   set({ d: [rd.no, 0, 0, 0, 0, 0], cl: null }); phase('count'); $('toast').hidden = true; roomFighters(); mood($('fA'), 'n'); mood($('fB'), 'n'); nameInto($('nA'), S.me.n, S.me.w.name); nameInto($('nB'), S.opp?.n || '', S.opp?.w.name); bars(); $('clock').textContent = S.secs; $('clock').className = '';
   $('lw').className = ''; $('lw').textContent = `Round ${rd.no}`; $('li').textContent = `${rd.ws.length} ${rd.m === 'g' ? 'cụm' : 'từ'}${rd.qs.length ? `, ${rd.qs.length} câu hỏi` : ''}. Mở loa lên, nhìn cho kỹ.`; $('lm').textContent = ''; $('dots').replaceChildren(...rd.ws.map(() => el('i')));
-  if (!gbVoice()) clips();
+  if (!gbVoice()) for (const k of [...rd.ws.map(w => w[0]), ...rd.qs.flatMap(q => [hoi(q), dap(q)]).filter(Boolean).map(a => a[0])]) clip(k);
   bubble($('fA'), S.me.sl); setTimeout(() => { if (tk === S.tk) bubble($('fB'), S.opp?.sl); }, 500);
   for (const n of [3, 2, 1]) { big(n, 850); sfx.beep(); await sleep(900); if (tk !== S.tk) return; }
   sfx.go(); phase('learn');
@@ -442,14 +466,15 @@ function refill() { // chỉ thêm khi trống từ 3 ô, không thì nhìn ô m
   while (l.length) { const k = B.q.findIndex(w => !on.has(w)); if (k < 0) break; const w = B.q.splice(k, 1)[0]; on.add(w); put('L', l.pop(), w); put('R', r.pop(), w); }
 }
 function fight() {
-  S.tk++; if (host()) set({ go: S.no }); phase('fight'); S.t0 = now(); S.lock = false; B.sel = null; B.q = mix(S.words.map((_, i) => i)); for (const s of ['L', 'R']) for (let i = 0; i < 5; i++) { put(s, i, null); tiles[s][i].classList.remove('sel', 'no'); }
-  $('board').className = ''; big('PK!', 800); sfx.bell(); gecko('', pick(S.mode === 'n' ? OPEN : RACE(S.mode) ? OPENR : OPENS[S.mode] || OPENQ));
+  S.tk++; if (host()) set({ go: S.no }); phase('fight'); S.t0 = now() + (S.mode === 'n' ? READ : 0); S.lock = false; B.sel = null; B.q = mix(S.words.map((_, i) => i)); for (const s of ['L', 'R']) for (let i = 0; i < 5; i++) { put(s, i, null); tiles[s][i].classList.remove('sel', 'no'); }
+  $('board').className = 'read'; big('PK!', 800); sfx.bell(); gecko('', pick(S.mode === 'n' ? OPEN : RACE(S.mode) ? OPENR : OPENS[S.mode] || OPENQ));
   if (RACE(S.mode)) raceAsk(); else if (S.mode !== 'n') { Q.q = []; Q.w = null; ask(); } else refill();
 }
 const paintSel = () => { for (const s of ['L', 'R']) tiles[s].forEach((t, i) => t.classList.toggle('sel', B.sel?.side === s && B.sel.i === i)); };
 const lockBoard = () => { S.lock = true; stopMic(); $('board').className = $('quiz').className = 'lock'; };
 function tap(side, i) {
   if (S.phase !== 'fight' || S.mode !== 'n' || S.lock || now() < (S.stun || 0) || B[side][i] == null) return;
+  if (now() < S.t0) { if (side === 'L') speak(S.words[B.L[i]][0]); return; } // đang đọc đề: bấm từ thì nghe thôi, chưa nối được
   if (side === 'L') speak(S.words[B.L[i]][0]);
   if (!B.sel || B.sel.side === side) { B.sel = B.sel?.i === i && B.sel.side === side ? null : { side, i }; return paintSel(); }
   const l = side === 'L' ? i : B.sel.i, r = side === 'R' ? i : B.sel.i, w = B.L[l], p = B.R[r]; B.sel = null; paintSel(); w === p ? right(l, r, w) : wrong(l, r, w, p);
@@ -474,22 +499,27 @@ function wrong(l, r, w, p) { // sai: dạy trước, khịa sau
 /* ---------- bài nói: v nói bằng mic, máy không có mic thì r Việt ra Anh ---------- */
 const Q = { q: [], w: null, opts: [], busy: false, kind: 'q', tries: 0 };
 const qb = [0, 1, 2, 3].map(i => { const b = el('button', 't'); b.append(el('span'), el('kbd', '', i + 1)); b.onclick = () => answer(i); $('qo').append(b); return b; });
-const fillIn = (c, w) => c.replace('___', c.startsWith('___') ? w[0].toUpperCase() + w.slice(1) : w);
+const dau = c => /(^|[.?!…]\s)___/.test(c), lower = s => /^I\b/.test(s) ? s : s[0].toLowerCase() + s.slice(1); // chỗ trống đứng đầu câu thì viết hoa
+const fillIn = (c, w) => c.replace('___', dau(c) ? w[0].toUpperCase() + w.slice(1) : lower(w));
 function ask() { // đáp án nhiễu lấy từ chính các từ vừa học
   if (S.phase !== 'fight' || S.mode !== 'v' || S.lock) return; $('qn').textContent = '';
   stopMic(); if (!Q.q.length) { Q.q = mix(S.words.map((_, i) => i)); if (Q.q[0] === Q.w && Q.q.length > 1) Q.q.push(Q.q.shift()); }
-  Q.w = Q.q.shift(); Q.busy = false; Q.tries = 0;
+  Q.w = Q.q.shift(); Object.assign(Q, { busy: false, tries: 0, open: false, at: 0, t0: now() });
   const W = S.words[Q.w], line = window.CLOZE?.[W[0]], o = [Q.w]; let k = S.mode;
   if (k === 'v' && micBad) k = 'r'; if (k === 'c' && !line) k = 'q'; if (k === 'q' && Math.random() < .4) k = 'r'; Q.kind = k;
   for (const i of mix(S.words.map((_, i) => i))) if (o.length < 4 && o.every(j => S.words[j][0] !== S.words[i][0] && S.words[j][2] !== S.words[i][2])) o.push(i);
-  Q.opts = k === 'v' ? [] : mix(o); $('quiz').className = ''; $('quiz').dataset.k = k;
+  Q.opts = k === 'v' ? [] : mix(o); $('quiz').className = 'read'; $('quiz').dataset.k = k; micUI();
   $('qw').textContent = k === 'c' ? line.replace('___', '_____') : W[k === 'q' ? 0 : 2]; $('qw').lang = k === 'q' || k === 'c' ? 'en-GB' : 'vi';
-  $('qi').textContent = k === 'c' ? 'Chọn từ điền vào chỗ trống' : k === 'r' ? 'Tiếng Anh là từ nào?' : k === 'v' ? 'Nói từ này bằng tiếng Anh' : W[1] ? `${W[1]} nghĩa là gì?` : 'Nghĩa là gì?';
+  $('qi').textContent = k === 'c' ? 'Chọn từ điền vào chỗ trống' : k === 'r' ? (S.mode === 'v' ? 'Máy m không mở được mic nên chọn thay. Tiếng Anh là từ nào?' : 'Tiếng Anh là từ nào?') : k === 'v' ? 'Nói từ này bằng tiếng Anh' : W[1] ? `${W[1]} nghĩa là gì?` : 'Nghĩa là gì?';
   qb.forEach((b, i) => { const x = Q.opts[i], s = x == null ? '' : S.words[x][k === 'q' ? 2 : 0]; b.className = 't' + (x == null ? ' gone' : '') + (s.length > 13 ? ' long' : ''); b.lang = k === 'q' ? 'vi' : 'en-GB'; b.firstChild.textContent = s; });
   run($('qw'), [{ transform: 'scale(.8)' }, { transform: 'scale(1)' }], { duration: 160 }); if (k === 'q') speak(W[0]);
-  if (k === 'v' && micOk) { const w = Q.w, tk = S.tk; setTimeout(() => { if (tk === S.tk && w === Q.w) listen(true); }, 250); }
 }
-function answer(i) { if (RACE(S.mode)) return claim(i); if (S.phase === 'fight' && S.mode !== 'n' && !S.lock && !Q.busy && Q.opts[i] != null) settle(Q.opts[i] === Q.w, i); }
+function sayTick() { // dạng nói: 10 giây đọc đề, mở khóa thì mic mới nghe, có 15 giây
+  if (Q.busy || S.lock || Q.w == null) return; const v = Q.kind === 'v';
+  if (!Q.open) { const d = READ - (now() - Q.t0); if (d > 0) { $('qn').textContent = `Đọc đề đi, ${Math.ceil(d / 1000)} giây nữa mới được ${v ? 'nói' : 'chọn'}`; return; } Object.assign(Q, { open: true, at: now() }); $('quiz').className = ''; sfx.go(); big(v ? 'NÓI!' : 'BẤM!', 500); micUI(); if (v && micOk) setTimeout(() => listen(true), 350); }
+  const d = PICK + Q.tries * 5000 - (now() - Q.at); $('qn').textContent = `${v ? 'Nói đi' : 'Chọn đi'}, còn ${Math.max(0, Math.ceil(d / 1000))} giây`; if (d <= (rec ? -2500 : 0)) settle(false);
+}
+function answer(i) { if (RACE(S.mode)) return claim(i); if (S.phase === 'fight' && S.mode !== 'n' && Q.open && !S.lock && !Q.busy && Q.opts[i] != null) settle(Q.opts[i] === Q.w, i); }
 function settle(ok, i) {
   if (Q.busy || S.lock) return;
   Q.busy = true; stopMic(); const w = Q.w, W = S.words[w], k = Q.kind, tk = S.tk; $('quiz').className = 'lock'; qb[Q.opts.indexOf(w)]?.classList.add('yes');
@@ -501,7 +531,6 @@ function settle(ok, i) {
 
 /* ---------- giành câu: chủ phòng ra đề và phân xử, hai máy tự tính máu từ bảng kết quả nên không lệch ---------- */
 const SEN = window.SENSE || {}, FUN = window.FUNC || {}, isCum = w => w in SEN, wordOf = (en, ws) => ws.find(w => w[0] === en) || BANK.get(en)?.w, cap = s => /^[A-Z]/.test(s);
-const lower = s => /^I\b/.test(s) ? s : s[0].toLowerCase() + s.slice(1);
 function build(q, ws) { // từ mã câu hỏi gọn (gửi qua mạng) dựng ra câu hỏi đầy đủ. Sai dạng thì trả về null
   if (!Array.isArray(q)) return null; const [k, id] = q;
   if (k === 'g') {
@@ -512,7 +541,7 @@ function build(q, ws) { // từ mã câu hỏi gọn (gửi qua mạng) dựng r
   const z = { k, key: id, W, lv: Math.max(0, LV.indexOf(BANK.get(id)?.lv ?? 'b1')), h: `${W[0]} là “${W[2]}”.`, x: W[3] || '' };
   if (k === 'f') { const a = O.indexOf(FUN[id]); return a < 0 || O.some(f => !FUNCS[f]) ? null : { ...z, t: W[0], i: `${W[1]} dùng để làm gì?`, o: O.map(f => FUNCS[f]), a, h: `${W[0]} dùng để ${FUNCS[FUN[id]]}.`, x: `Nghĩa là “${W[2]}”.`, en: true }; }
   const R = O.map(e => typeof e === 'string' && wordOf(e, ws)), a = O.indexOf(id); if (a < 0 || R.some(r => !r)) return null;
-  if (k === 'c') { const l = CLOZE[id]; if (!l) return null; const s = l.startsWith('___'); return { ...z, t: l.replace('___', '_____'), i: isCum(id) ? `Điền cụm có nghĩa “${W[2]}”` : 'Chọn từ điền vào chỗ trống', o: R.map(r => s ? r[0][0].toUpperCase() + r[0].slice(1) : lower(r[0])), a, full: l.replace('___', s ? W[0][0].toUpperCase() + W[0].slice(1) : lower(W[0])), en: true, oen: true }; }
+  if (k === 'c') { const l = CLOZE[id]; if (!l) return null; const s = dau(l); return { ...z, t: l.replace('___', '_____'), i: isCum(id) ? `Điền cụm có nghĩa “${W[2]}”` : 'Chọn từ điền vào chỗ trống', o: R.map(r => s ? r[0][0].toUpperCase() + r[0].slice(1) : lower(r[0])), a, full: l.replace('___', s ? W[0][0].toUpperCase() + W[0].slice(1) : lower(W[0])), en: true, oen: true }; }
   if (k === 'r') return { ...z, t: W[2], i: isCum(id) ? 'Tiếng Anh là cụm nào?' : 'Tiếng Anh là từ nào?', o: R.map(r => r[0]), a, oen: true };
   if (k === 'a') return W[1] ? { ...z, t: W[1], i: 'Nghe, hoặc nhìn phiên âm, rồi chọn nghĩa', o: R.map(r => r[2]), a, en: true, say: true } : null;
   return k === 'q' ? { ...z, t: W[0], i: W[1] ? `${W[1]} nghĩa là gì?` : 'Nghĩa là gì?', o: R.map(r => r[2]), a, en: true, say: true } : null;
@@ -541,20 +570,23 @@ function tally(rs) { // hit: máu đã lấy của đứa kia. Bấm sai thì đ
 }
 const them = () => S.role === 'h' ? 'g' : 'h', xpOf = q => 5 + 2 * q.lv, arr = t => [S.no, t.hit, t.ok, t.no, t.best, 0];
 const theirs = () => { const c = S.opp?.cl; return c && c[0] === S.no && c[1] === S.at ? { i: c[2], ms: c[3] } : null; };
+const hoi = q => q.k === 'c' ? ['c?' + q.key, q.t.replace(/_+/g, 'blank')] : q.k === 'g' ? ['g?' + q.key.slice(2), q.t.replace(/_+/g, 'blank')] : q.say || q.k === 'f' ? [q.W[0]] : null;
+const dap = q => q.k === 'c' ? ['c!' + q.key, q.full] : q.k === 'g' ? (q.t === q.full ? null : ['g!' + q.key.slice(2), q.full]) : q.W && !q.say ? [q.W[0]] : null;
+const nghe = a => a && a[0].length > 1 && a.length > 1 ? 1400 + a[1].length * 78 : 0; // thời gian chừa cho câu đọc xong
 function raceAsk() {
   if (S.phase !== 'fight') return; const n = S.rs.length, q = S.qs[n]; if (!q) return;
   Object.assign(Q, { busy: false, mine: null, open: false, at: 0, t0: now(), kind: q.k, w: null, opts: [] }); S.at = n; S.secs = READ / 1000;
   $('quiz').className = 'read'; $('quiz').dataset.k = q.k; $('qw').textContent = q.t; $('qw').lang = q.en ? 'en-GB' : 'vi'; $('qw').className = q.t.length > 18 ? 'long' : ''; $('qi').textContent = q.i;
   qb.forEach((b, i) => { const s = q.o[i]; b.className = 't' + (s == null ? ' gone' : s.length > 26 ? ' long xl' : s.length > 13 ? ' long' : ''); b.lang = q.oen ? 'en-GB' : 'vi'; b.firstChild.textContent = s ?? ''; });
   run($('qw'), [{ transform: 'scale(.8)' }, { transform: 'scale(1)' }], { duration: 160 }); raceTick();
-  if (q.say) { const tk = S.tk; speak(q.W[0]).then(() => { if (q.k === 'a') setTimeout(() => { if (tk === S.tk && S.at === n && !Q.busy) speak(q.W[0]); }, 1500); }); }
+  const de = hoi(q); if (de) { const tk = S.tk; speak(...de).then(() => { if (q.k === 'a') setTimeout(() => { if (tk === S.tk && S.at === n && !Q.busy) speak(q.W[0]); }, 1500); }); }
 }
 function raceTick() {
   const q = S.qs[S.at]; if (!q || Q.busy) return; const t = now() - Q.t0, no = `Câu ${S.at + 1}/${S.qs.length}`;
   if (!Q.open && t >= READ) { Q.open = true; Q.at = now(); if ($('quiz').className === 'read') $('quiz').className = ''; sfx.go(); big('BẤM!', 500); }
   const left = Math.max(0, Math.ceil(((Q.open ? READ + PICK : READ) - t) / 1000)), c = $('clock');
   if (c.textContent !== String(left)) { c.textContent = left; if (Q.open ? left <= 5 && left : left <= 3 && left) sfx.beep(); } c.className = Q.open ? 'hot' : 'read';
-  $('qn').textContent = Q.mine ? `${no}. M bấm rồi, chờ trọng tài…` : theirs() ? `${no}. ${S.opp.n} giành mất rồi.` : Q.open ? `${no}. Mở khóa! Đúng ăn ${xpOf(q)} XP` : `${no}. Đọc đề đi, ${left} giây nữa mới được chọn`;
+  $('qn').textContent = Q.mine ? `${no}. M bấm rồi, chờ trọng tài…` : theirs() ? `${no}. ${S.opp.n} giành mất rồi.` : Q.open ? `${no}. Mở khóa! Đúng ăn ${xpOf(q)} XP` : `${no}. Đọc đề, ${left} giây nữa mở khóa`;
   if (Q.open && left === 0) $('quiz').className = 'lock';
   if (host()) judge();
 }
@@ -594,43 +626,45 @@ function resolve() {
   if (S.me.d[1] > d0) hit($('fA'), $('fB'), S.me.d[1] - d0, Math.max(1, T[S.role].run)); if (S.odd[1] > o0) hit($('fB'), $('fA'), S.odd[1] - o0, 2);
   if (me && ok) { sfx.hura(); big(`+${xp} XP`, 900); confetti(); } else if (me) { sfx.teo(); big(pick(SHOUT), 800); } else if (ok) sfx.lose(); else if (w) sfx.ok(); else sfx.no();
   gecko(q.h, paid.length ? `Trả xong nợ từ “${paid[0]}”. ${q.x}` : q.k === 'g' || q.k === 'f' ? q.x : me && !ok ? STREAK[Math.min(S.badRun, 5)] || q.x || pick(TEO) : me && COMBO[S.combo] || (ok || !w ? '' : q.x), me && !ok);
-  if (q.W && !q.say) setTimeout(() => { if (tk === S.tk) speak(q.W[0]); }, 900);
+  const doc = dap(q); if (doc) setTimeout(() => { if (tk === S.tk) speak(...doc); }, 900);
   const over = T.h.hit >= 100 || T.g.hit >= 100 || S.rs.length >= S.qs.length;
   setTimeout(() => {
     if (tk !== S.tk) return; if (!over) { raceAsk(); return raceStep(); }
     if (host()) { const v = { no: S.no, win: T.h.hit === T.g.hit ? 'x' : T.h.hit > T.g.hit ? 'h' : 'g', hh: Math.max(0, 100 - T.g.hit), hg: Math.max(0, 100 - T.h.hit) }; set({ v }); finish(v); }
-  }, over ? 2200 : q.k === 'g' ? 4600 : ok ? 3000 : 3800);
+  }, Math.min(8000, Math.max(nghe(doc), over ? 2200 : q.k === 'g' ? 4600 : ok ? 3000 : 3800)));
 }
 
 /* ---------- mic: trình duyệt tự nhận dạng giọng nói, máy nào không có thì đổi sang trắc nghiệm ---------- */
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null, micBad = !SR, micOk = false;
-const LIKE = { raw: ['roar', 'row'], peel: ['peal', 'pill'], chew: ['choo', 'to'], stir: ['sir', 'stare'], prawn: ['porn', 'brawn'], perk: ['park', 'pork'], dose: ['those', 'doors'], debt: ['dead', 'dept'], chop: ['shop'], faint: ['feint'], petty: ['betty'] };
-const plain = s => s.toLowerCase().replace(/[^a-z ]/g, ' ').replace(/our\b/g, 'or').replace(/our(?=[a-z])/g, 'or').replace(/([iy])s(e|ed|ing)\b/g, '$1z$2').replace(/ +/g, ' ').trim();
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null, micBad = !SR || !!window.claude, micOk = false;
+const micWhy = () => window.claude ? 'Bản trong Claude không được dùng mic. Mở bản web bằng Safari hoặc Chrome thì nói được.' : /FBAN|FBAV|FB_IAB|Messenger|Zalo|Instagram|Line\//i.test(navigator.userAgent) ? 'Đang mở trong Messenger, Zalo nên không có mic. Bấm dấu ⋯ rồi chọn mở bằng Safari hoặc Chrome.' : !SR ? 'Trình duyệt này không có bộ nghe. Mở bằng Safari hoặc Chrome thì nói được.' : 'Mic đang bị chặn. Vô cài đặt trình duyệt cho phép mic rồi tải lại trang.';
+// chấm đúng từ: chỉ bỏ qua khác biệt chính tả Anh, Mỹ và từ đồng âm thật sự. "park" không phải "perk".
+const SAME = { raw: ['roar'], peel: ['peal'], faint: ['feint'], bored: ['board'], rote: ['wrote'], guest: ['guessed'], idle: ['idol', 'idyll'], profit: ['prophet'], debt: ['det'], cosy: ['cozy'], fulfil: ['fulfill'], programme: ['program'] };
+const plain = s => s.toLowerCase().replace(/[’']/g, '').replace(/[^a-z ]/g, ' ').replace(/our\b/g, 'or').replace(/our(?=[a-z])/g, 'or').replace(/([iy])s(e|ed|ing|ation)\b/g, '$1z$2').replace(/tre\b/g, 'ter').replace(/ll(ed|ing|er)\b/g, 'l$1').replace(/ +/g, ' ').trim();
 function far(a, b) { let p = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[b.length]; }
-function said(heard, word) { // cho phép lệch 1-2 chữ với từ dài vì máy nghe cũng không chuẩn
-  const h = plain(heard), t = plain(word), hs = h.split(' '), n = t.split(' ').length, tol = t.length >= 20 ? Math.floor(t.length / 7) : t.length >= 9 ? 2 : t.length >= 6 ? 1 : 0;
-  return hs.some((x, i) => { const g = hs.slice(i, i + n).join(' '); return far(g, t) <= tol || LIKE[word]?.includes(x); }) || (t.length >= 6 && h.replace(/ /g, '').includes(t.replace(/ /g, '')));
+function said(heard, word) { // một từ thì phải đúng từ; cụm dài thì cho máy nghe lệch chừng 1/10
+  const h = plain(heard), t = plain(word), hs = h.split(' '), n = t.split(' ').length, tol = n > 1 ? Math.floor(t.length / 10) : t.length >= 12 ? 1 : 0;
+  return hs.some((x, i) => { const g = hs.slice(i, i + n).join(' '); return far(g, t) <= tol || SAME[word]?.includes(x); }) || h.replace(/ /g, '') === t.replace(/ /g, '');
 }
-const micUI = () => { $('mic').classList.toggle('on', !!rec); $('mic').firstChild.textContent = rec ? 'Đang nghe, nói đi' : 'Bấm rồi nói'; };
+const TRY = 3, micUI = () => { const o = Q.open && Q.kind === 'v'; $('mic').classList.toggle('on', !!rec); $('mic').disabled = $('skip').disabled = !o; $('mic').firstChild.textContent = rec ? 'Đang nghe, nói đi' : o ? 'Bấm rồi nói' : 'Chờ mở khóa'; };
 function stopMic() { const r = rec; rec = null; if (r) { try { r.abort(); } catch {} } micUI(); }
 function listen(auto) {
-  if (S.phase !== 'fight' || Q.kind !== 'v' || Q.busy || S.lock || rec || micBad) return;
-  const w = Q.w, tk = S.tk, W = S.words[w], r = new SR(); let last = ''; rec = r; r.lang = 'en-GB'; r.interimResults = true; r.maxAlternatives = 5;
-  r.onstart = () => { micOk = true; };
-  r.onresult = e => { if (rec !== r) return; const all = Array.from(e.results, x => Array.from(x, a => a.transcript)); if (all.flat().some(x => said(x, W[0]))) return settle(true); last = all.map(x => x[0]).join(' ').trim() || last; if (last) $('qi').textContent = `Nghe được: “${last}”`; };
+  if (S.phase !== 'fight' || Q.kind !== 'v' || !Q.open || Q.busy || S.lock || rec || micBad) return;
+  const w = Q.w, tk = S.tk, W = S.words[w], r = new SR(); let last = ''; rec = r; r.lang = 'en-GB'; r.interimResults = true; r.maxAlternatives = 2;
+  r.onstart = () => { micOk = true; $('qi').textContent = 'Đang thu, nói rõ từ tiếng Anh…'; };
+  r.onresult = e => { if (rec !== r) return; const all = Array.from(e.results, x => Array.from(x, a => a.transcript)); last = all.map(x => x[0]).join(' ').trim() || last; if (last) $('qi').textContent = `T nghe ra: “${last}”`; if (all.flat().some(x => said(x, W[0]))) { gecko(`Nghe ra “${last}”.`, 'Đúng từ rồi.'); settle(true); } };
   r.onerror = e => { if (/not-allowed|audio-capture|network|language/.test(e.error)) { if (auto && e.error === 'not-allowed') micOk = false; else micBad = true; } };
   r.onend = () => {
     if (rec !== r) return; rec = null; micUI(); if (tk !== S.tk || w !== Q.w || Q.busy) return;
-    if (micBad) { toast('Mic hoặc trình duyệt này không nghe được. Đổi sang trắc nghiệm cho m.', 5000); Q.q.unshift(w); return ask(); }
-    if (!last) { $('qi').textContent = 'Chưa nghe thấy gì. Bấm nút rồi nói lại.'; return; }
-    if (++Q.tries >= 2) settle(false); else gecko(`T nghe ra “${last}”.`, 'Chưa trúng. Còn một lần nữa, nói rõ lên.');
+    if (micBad) { toast(micWhy(), 7000); Q.q.unshift(w); return ask(); }
+    if (!last) { $('qi').textContent = 'Chưa thu được tiếng nào. Bấm nút rồi nói lại.'; return; }
+    if (++Q.tries >= TRY) return settle(false); sfx.no(); gecko(`T nghe ra “${last}”.`, `Không phải từ này. Còn ${TRY - Q.tries} lần, bấm nút nói lại.`);
   };
   try { r.start(); micUI(); } catch { rec = null; micUI(); }
 }
 function warmMic() { // xin quyền mic từ lúc bấm Start, khỏi kẹt giữa trận
-  if (micBad || micOk || rec) return; try { const r = new SR(); r.lang = 'en-GB'; r.onstart = () => { micOk = true; r.abort(); }; r.onerror = e => { if (/not-allowed|audio-capture/.test(e.error)) micBad = true; }; r.start(); } catch {}
+  if (micBad || micOk || rec) return; try { const r = new SR(); r.lang = 'en-GB'; r.onstart = () => { micOk = true; r.abort(); }; r.onerror = e => { if (/not-allowed|audio-capture/.test(e.error)) { micBad = true; toast(micWhy(), 7000); paintRoom(); } }; r.start(); } catch {}
 }
-$('mic').onclick = () => rec ? stopMic() : listen(); $('skip').onclick = () => { if (S.phase === 'fight' && Q.kind === 'v') settle(false); };
+$('mic').onclick = () => rec ? stopMic() : listen(); $('skip').onclick = () => { if (S.phase === 'fight' && Q.kind === 'v' && Q.open) settle(false); };
 
 /* ---------- pháo giấy, pháo hoa ---------- */
 const fxc = $('fx'), fg = fxc.getContext('2d'), COL = ['#ffcf33', '#d92b22', '#0f8a9a', '#ffffff', '#ff8a3d', '#ff9ec4']; let ps = [], fxOn = false, fxT = 0;
@@ -654,7 +688,10 @@ setInterval(() => {
   S.net?.tick?.();
   if (S.phase === 'wait' && host() && now() - S.kAt > 10000) fight();
   if (S.phase !== 'fight') return; if (RACE(S.mode)) return raceTick();
-  const t = now() - S.t0, left = Math.max(0, Math.ceil(S.secs - t / 1000)); if ($('clock').textContent !== String(left)) { $('clock').textContent = left; $('clock').className = left <= 10 ? 'hot' : ''; if (left <= 5 && left && !S.lock) sfx.beep(); }
+  const t = now() - S.t0; if (t < 0) { const d = Math.ceil(-t / 1000), c = $('clock'); if (c.textContent !== String(d)) { c.textContent = d; if (d <= 3) sfx.beep(); gecko('', `Đọc đề đi, ${d} giây nữa mới được nối. Bấm từ tiếng Anh để nghe.`); } c.className = 'read'; return; }
+  if (S.mode === 'n' && !S.mo) { S.mo = true; if (!S.lock) $('board').className = ''; sfx.go(); big('NỐI!', 600); gecko('', pick(OPEN)); }
+  if (S.mode === 'v') sayTick();
+  const left = Math.max(0, Math.ceil(S.secs - t / 1000)); if ($('clock').textContent !== String(left)) { $('clock').textContent = left; $('clock').className = left <= 10 ? 'hot' : ''; if (left <= 5 && left && !S.lock) sfx.beep(); }
   if (t >= S.secs * 1000 && !S.lock) { lockBoard(); big('Hết giờ', 900); }
   const a = S.me.d[1], b = oppDealt(), ko = a >= 100 || b >= 100;
   if (ko && !S.grace) S.grace = now() + 700;
@@ -670,7 +707,7 @@ $('hide').onclick = () => hideMean($('owe').className !== 'hide');
 function finish(v) {
   const race = RACE(S.mode); if (race) { if (S.opp?.r?.no === S.no && S.opp.r.rs.length > S.rs.length) S.rs = S.opp.r.rs; credit(); }
   S.tk++; lockBoard(); const res = v.win === 'x' ? 'd' : v.win === S.role ? 'w' : 'l', o = S.opp, d = S.me.d, od = race ? S.odd : o?.d[0] === S.no ? o.d : [0, 0, 0, 0, 0, 0], bot = S.net.kind === 'bot';
-  S.od = 100 - (host() ? v.hh : v.hg); bars(); const day = touchDay(), r0 = rank(P.xp); const got = S.gain + (res === 'w' ? 10 : 0); P.xp += got; set({ rk: rank(P.xp) });
+  S.od = 100 - (host() ? v.hh : v.hg); bars(); const day = touchDay(), r0 = rank(P.xp); const got = S.gain + (res === 'w' ? 10 : 0); P.xp += got; const xong = questDone({ r: 1, ok: d[2], w: res === 'w' ? 1 : 0, cb: d[4], g: S.qs.filter(q => q.k === 'g' && S.right.has(q.key)).length, cl: d[2] >= 3 && d[3] <= 2 ? 1 : 0 }); set({ rk: rank(P.xp) });
   if (!bot && o?.uid) { const r = P.vs[o.uid] ||= { w: 0, l: 0, d: 0 }; r[res]++; r.n = o.n; }
   save(); phase('result'); mood($('fA'), res === 'w' ? 'w' : res === 'l' ? 'k' : 'n'); mood($('fB'), res === 'l' ? 'w' : res === 'w' ? 'k' : 'n');
   const down = res === 'w' ? $('fB') : res === 'l' ? $('fA') : null, up = res === 'w' ? $('fA') : res === 'l' ? $('fB') : null;
@@ -685,12 +722,13 @@ function finish(v) {
   // tổng kết: mọi từ của bài, từ sai lên đầu, có nút che nghĩa để tự nhớ lại
   const st = w => S.wrong.has(w[0]) ? 0 : S.right.has(w[0]) ? 2 : 1, list = [...S.words].sort((a, b) => st(a) - st(b)), cnt = i => list.filter(w => st(w) === i).length;
   $('oweh').textContent = `Tổng kết ${list.length} từ`; $('owen').textContent = [`Nhớ ${cnt(2)}`, cnt(0) ? `sai ${cnt(0)} (ghi sổ nợ, round sau t đòi)` : '', cnt(1) ? `${race ? 'chưa giành được' : 'chưa kịp gặp'} ${cnt(1)}` : ''].filter(Boolean).join(', ') + '.'; hideMean(false);
-  $('owe').replaceChildren(...list.map(w => { const li = el('li', 's' + st(w)), b = el('button', 'b'), t = el('div'); b.setAttribute('aria-label', 'Nghe ' + w[0]); b.innerHTML = '<svg viewBox="0 0 24 24" width="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9v6h4l5 4V5L7 9Z" fill="currentColor"/><path d="M16 9q2 3 0 6"/></svg>'; b.onclick = () => speak(w[0]); const e = el('b', '', w[0]); e.lang = 'en-GB'; const m = el('button', 'mean', w[2]); m.onclick = () => m.classList.add('shown'); t.append(e, ` ${w[1]} `, m); if (window.CLOZE?.[w[0]]) t.append(el('div', 'ex', fillIn(window.CLOZE[w[0]], w[0]))); if (w[3] && !st(w)) t.append(el('div', '', w[3])); li.append(b, t, el('span', 'mk', ['Ôn lại', race ? 'Hụt' : 'Chưa gặp', 'Nhớ rồi'][st(w)])); return li; }));
+  $('owe').replaceChildren(...list.map(w => { const li = el('li', 's' + st(w)), b = el('button', 'b'), t = el('div'); b.setAttribute('aria-label', 'Nghe ' + w[0]); b.innerHTML = '<svg viewBox="0 0 24 24" width="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9v6h4l5 4V5L7 9Z" fill="currentColor"/><path d="M16 9q2 3 0 6"/></svg>'; b.onclick = () => speak(w[0]); const e = el('b', '', w[0]); e.lang = 'en-GB'; const m = el('button', 'mean', w[2]); m.onclick = () => m.classList.add('shown'); t.append(e, ` ${w[1]} `, m); if (window.CLOZE?.[w[0]]) { const c = fillIn(window.CLOZE[w[0]], w[0]), x = el('button', 'ex nghe', c); x.lang = 'en-GB'; x.onclick = () => speak('c!' + w[0], c); t.append(x); }; if (w[3] && !st(w)) t.append(el('div', '', w[3])); li.append(b, t, el('span', 'mk', ['Ôn lại', race ? 'Hụt' : 'Chưa gặp', 'Nhớ rồi'][st(w)])); return li; }));
   const gs = S.qs.slice(0, S.rs.length).filter(q => q.k === 'g'); $('gram').hidden = !gs.length; // ngữ pháp đã hỏi trong round, kèm lý do
-  $('gramu').replaceChildren(...gs.map(q => { const s = S.wrong.has(q.key) ? 0 : S.right.has(q.key) ? 2 : 1, li = el('li', 's' + s), t = el('div'), e = el('b', '', q.full); e.lang = 'en-GB'; t.append(e, el('div', '', q.t === q.full ? `${q.h} ${q.x}` : q.x)); li.append(t, el('span', 'mk', ['Ôn lại', 'Hụt', 'Đúng rồi'][s])); return li; }));
+  $('gramu').replaceChildren(...gs.map(q => { const s = S.wrong.has(q.key) ? 0 : S.right.has(q.key) ? 2 : 1, li = el('li', 's' + s), t = el('div'), e = el('button', 'nghe', q.full), d = dap(q); e.lang = 'en-GB'; e.onclick = () => speak(...(d || ['g?' + q.key.slice(2), q.full])); t.append(e, el('div', '', q.t === q.full ? `${q.h} ${q.x}` : q.x)); li.append(t, el('span', 'mk', ['Ôn lại', 'Hụt', 'Đúng rồi'][s])); return li; }));
   if (res === 'w') { fireworks($('fA')); setTimeout(() => { if (S.phase === 'result') fireworks($('fA')); }, 500); }
   const li = LV.indexOf(P.cfg.l), tip = r0 < rank(P.xp) ? `Lên level ${rank(P.xp) + 1} “${RANK[rank(P.xp)][1]}”. ` + (r0 < MATCH && rank(P.xp) >= MATCH ? 'Từ giờ có thêm bài nối từ xen kẽ.' : 'Gáy khẽ thôi.') : day || (acc >= 90 && d[2] >= 8 && li < 2 && host() && P.cfg.t !== 'tu' ? `Đúng ${acc}% rồi còn ở ${LVN[P.cfg.l].slice(0, 2)}. Lên ${LVN[LV[li + 1]].slice(0, 2)} đi, đừng ăn hiếp từ dễ.` : S.paid.length ? `Trả xong nợ: ${S.paid.join(', ')}.` : '');
-  if (tip) setTimeout(() => toast(tip, 6000), 1200);
+  const thuong = xong.length ? `Xong nhiệm vụ “${xong.map(q => q[1]).join('”, “')}”, cộng ${xong.reduce((a, q) => a + q[3], 0)} XP.` : '';
+  if (thuong) setTimeout(() => { toast(thuong, 5000); sfx.ok(); }, 1200); if (tip) setTimeout(() => { if (S.phase === 'result') toast(tip, 6000); }, thuong ? 6400 : 1200);
   paintAgain();
 }
 function paintAgain() { const o = S.opp, rdy = S.me.s === S.nx; roomFightersReady(); $('again').classList.toggle('set', rdy); $('again').textContent = rdy ? 'Chờ đứa kia bấm' : $('rh').textContent === 'M thua' ? `Phục thù, round ${S.nx}` : `Đấm tiếp, round ${S.nx}`; $('rwait').textContent = !o ? '' : o.s === S.nx ? `${o.n} bấm rồi, chờ mỗi m.` : ''; $('rwait').hidden = !$('rwait').textContent; }
@@ -744,7 +782,7 @@ function netReady(ok) {
   if (!ok) $('netmsg').textContent = window.claude ? 'Chưa nối được phòng online. Phải đăng nhập Claude, và nếu là bạn được rủ thì phải được mời đích danh bằng email. Trong lúc chờ, đấm máy đi.' : 'Chưa nối được mạng. Kiểm tra internet rồi mở lại, hoặc đấm máy đỡ.';
 }
 async function boot() {
-  $('bg').innerHTML = ART.bg; homeFighters(); paintProfile(); phase('home');
+  $('bg').innerHTML = ART.bg; homeFighters(); paintProfile(); phase('home'); const duocRu = invited();
   if (window.claude?.use) {
     const slow = setTimeout(() => { if (!online) netReady(false); }, 12000);
     claude.use('room').then(room => { clearTimeout(slow); if (room) online = roomNet(room); netReady(!!online); }).catch(() => netReady(false));
@@ -756,7 +794,7 @@ async function boot() {
     } catch {}
   } else {
     online = hubNet(); netReady(true); let s = null; try { s = JSON.parse(sessionStorage.getItem('mhphong')); } catch {}
-    if (s && Date.now() - s.t < 9e5 && /^\d{4}$/.test(s.c)) { enter(online, s.r === 'h' ? 'h' : 'g', s.c, int(s.nx) || 1); addEventListener('pointerdown', unlock, { once: true }); }
+    if (s && !(duocRu && moi() !== s.c) && Date.now() - s.t < 9e5 && /^\d{4}$/.test(s.c)) { enter(online, s.r === 'h' ? 'h' : 'g', s.c, int(s.nx) || 1); addEventListener('pointerdown', unlock, { once: true }); }
   }
 }
 boot();
